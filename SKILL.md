@@ -5,18 +5,7 @@ description: 在任意空目录中从零创建数字人智能体应用。自动�
 
 # Avatar Agent Builder
 
-从零开发交互式数字人智能体。**无需安装任何 CLI，skill 自带三个完整模板。**
-
-## 安装（30 秒，一次性的）
-
-在空项目目录下创建 skill 目录，把本 skill 文件夹放进去：
-
-```bash
-mkdir -p .claude/skills
-cp -r /path/to/avatar-agent-builder .claude/skills/
-```
-
-重启 Claude Code。之后直接在对话里说需求。
+从零开发交互式数字人智能体。skill 自带三个完整模板，复制即用。
 
 ## 场景识别
 
