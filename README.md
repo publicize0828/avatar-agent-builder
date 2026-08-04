@@ -6,13 +6,27 @@
 
 ## 怎么安装？
 
+**方式一：npx 一键安装（推荐）**
+
+```bash
+# 国内走 gitee（注意：.git 后缀必须带上）
+npx skills add https://gitee.com/xmovmaster/avatar-agent-builder.git
+
+# 能访问 GitHub 的话
+npx skills add publicize0828/avatar-agent-builder
+```
+
+支持 Claude Code、Cursor、Kimi Code 等 70+ 种 AI 编程工具，安装时按提示选择你的工具即可。
+
+**方式二：手动安装**
+
 ```bash
 # 在你的项目根目录下
 mkdir -p .claude/skills
 cp -r avatar-agent-builder .claude/skills/
 ```
 
-重启 Claude Code，然后在对话里说：**"帮我做一个挂号导办"**
+装好后重启你的 AI 工具，然后在对话里说：**"帮我做一个挂号导办"**
 
 ## 怎么使用？
 
@@ -26,7 +40,7 @@ cp -r avatar-agent-builder .claude/skills/
 
 ```
 templates/
-├── bank/    # 业务流（挂号/办证/理赔/开户）— 状态机 + Widget + LLM 意图
+├── flow/    # 业务流（挂号/办证/理赔/开户）— 状态机 + Widget + LLM 意图
 ├── chat/    # 纯对话（客服/助手/陪聊）— ASR + LLM + System Prompt
 └── sdk/     # 能力展示 — SDK 全部配置项可视面板
 ```
