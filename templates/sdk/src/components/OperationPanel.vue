@@ -31,6 +31,18 @@
         <button v-for="(item, idx) in breakExamples" :key="'br'+idx" class="btn-example" :title="item.label" @click="ssml = item.ssml">{{ item.label }}</button>
       </div>
 
+      <span class="op-subtitle">自定义事件</span>
+      <div class="example-grid">
+        <button v-for="(item, idx) in customExamples" :key="'c'+idx" class="btn-example" :title="item.label" @click="ssml = item.ssml">{{ item.label }}</button>
+      </div>
+
+      <!-- 场景测试：离线 / 在线切换 -->
+      <span class="op-subtitle">场景测试</span>
+      <div class="example-grid">
+        <button class="btn-scenario offline" @click="sdk?.offline()">离线</button>
+        <button class="btn-scenario online" @click="goOnline">在线</button>
+      </div>
+
       <textarea v-model="ssml" class="ssml-area" placeholder="// 点击上方示例填充…" />
       <div class="btn-row">
         <button class="btn-fill" :disabled="!ssml" @click="speak(ssml)">执行</button>
@@ -43,8 +55,13 @@
 <script setup lang="ts">
 import { ref, inject, watch, computed } from 'vue'
 import type { SsmlExample } from '../types'
+import { widgetTemplates } from '../config/templates'
 import { walkLabels, buildWalkPresets, getWalkStepsTarget, makeWalkSpeakSsml } from '../utils/walk'
 import { SdkKey } from '../types'
+
+const props = defineProps<{
+  credentials: { appId: string; appSecret: string; gatewayServer: string }
+}>()
 
 const sdk = inject(SdkKey)!
 
@@ -99,6 +116,10 @@ const breakExamples: SsmlExample[] = [
   { label: '播报+注音【speak+phoneme】', ssml: '<speak>\n  让每一块屏幕、每个应用、每一个终端\n  <phoneme py="ei1 ai1">AI</phoneme>\n  从"有大脑"升级到"有身体"，像真人一样自然表达和交互。\n</speak>' },
 ]
 
+const customExamples: SsmlExample[] = [
+  ...widgetTemplates.map((t) => ({ label: `[${t.name}]`, ssml: t.ssml })),
+]
+
 function walkTo(pt: string) {
   if (!sdk?.executeSsml) return
   currentPos.value = pt
@@ -108,6 +129,10 @@ function walkTo(pt: string) {
 
 function speak(ssmlText: string) { sdk?.executeSsml(ssmlText) }
 function stop() { sdk?.interrupt() }
+
+function goOnline() {
+  sdk?.online()
+}
 </script>
 
 <style scoped>
@@ -117,4 +142,8 @@ function stop() { sdk?.interrupt() }
 .op-title { font-size: 10px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; padding-bottom: 4px; border-bottom: 1px dashed var(--border); margin-bottom: 2px; flex-shrink: 0; }
 .op-subtitle { font-size: 9px; font-weight: 600; color: var(--text-muted); padding: 2px 4px; background: var(--bg); border-radius: 2px; flex-shrink: 0; }
 .ssml-area { flex: 1; min-height: 40px; }
+.btn-scenario { padding: 4px 10px; color: #fff; border: none; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
+.btn-scenario:hover { opacity: .8; }
+.btn-scenario.offline { background: #ef4444; }
+.btn-scenario.online { background: #10b981; color: #fff; }
 </style>

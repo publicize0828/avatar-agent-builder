@@ -3,13 +3,14 @@ function env(key: string, fallback = '') {
   return (typeof window !== 'undefined' && window.__ENV__?.[key]) || import.meta.env[key] || fallback
 }
 
-export const LLM_API_KEY = env('VITE_LLM_API_KEY')
-export const LLM_ENDPOINT = env('VITE_LLM_ENDPOINT')
-export const LLM_MODEL = env('VITE_LLM_MODEL', 'qwen-flash')
+// 使用 lazy getter 模式：每次访问重新求值，确保 ModelScope 运行时 env.js 注入后能读到
+export const LLM_API_KEY = { get value() { return env('VITE_LLM_API_KEY') } }
+export const LLM_ENDPOINT = { get value() { return env('VITE_LLM_ENDPOINT') } }
+export const LLM_MODEL = { get value() { return env('VITE_LLM_MODEL', 'qwen-flash') } }
 
-export const ASR_APP_ID = env('VITE_ASR_APP_ID')
-export const ASR_SECRET_ID = env('VITE_ASR_SECRET_ID')
-export const ASR_SECRET_KEY = env('VITE_ASR_SECRET_KEY')
+export const ASR_APP_ID = { get value() { return env('VITE_ASR_APP_ID') } }
+export const ASR_SECRET_ID = { get value() { return env('VITE_ASR_SECRET_ID') } }
+export const ASR_SECRET_KEY = { get value() { return env('VITE_ASR_SECRET_KEY') } }
 
-export const SDK_APP_ID = env('VITE_SDK_APP_ID')
-export const SDK_APP_SECRET = env('VITE_SDK_APP_SECRET')
+export const SDK_APP_ID = { get value() { return env('VITE_SDK_APP_ID') } }
+export const SDK_APP_SECRET = { get value() { return env('VITE_SDK_APP_SECRET') } }

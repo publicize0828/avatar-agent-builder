@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { ProxyWidgetHandlers } from '../lib/sdk-core'
+import type { ProxyWidgetHandlers } from '@xmov/sdk-core'
 import type { WidgetItem } from '../types'
 
 // 单例 store — proxyWidget 回调写入，SubtitleOverlay 读取

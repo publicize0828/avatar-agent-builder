@@ -11,7 +11,7 @@
   --shadow-md:0 4px 12px rgba(0,0,0,.08),0 2px 4px rgba(0,0,0,.04);
   --shadow-lg:0 8px 32px rgba(0,0,0,.1),0 2px 8px rgba(0,0,0,.06)
 }
-html,body,#app{height:100%}
+html,body,#app{height:100%;width:100%;overflow:hidden}
 body{font:14px/1.5 var(--font-sans);color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{
   border:1px solid var(--border);border-radius:6px;

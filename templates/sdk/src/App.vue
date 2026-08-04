@@ -27,15 +27,16 @@ const { logs, codeSnippets, addLog, addApiCall, addCodeSnippet } = useLogs()
 // ====== SDK ======
 const {
   isInitialized, isInitializing, downloadProgress, performanceStats, lastInitError, sessionAlert,
-  initSDK, executeSsml, interrupt, setVolume, offline, destroy, currentSpeakState, currentWalkState,
+  initSDK, executeSsml, interrupt, setVolume, offline, online, flushSpeakQueue, waitForOnline, destroy, currentSpeakState, currentWalkState,
 } = useSDK('#sdk-container', { addLog, addApiCall, addCodeSnippet })
 
-provide(SdkKey, { executeSsml, interrupt, setVolume })
+provide(SdkKey, { executeSsml, interrupt, setVolume, offline, online, flushSpeakQueue, waitForOnline, destroy, initSDK })
 
 // ====== 凭证 & 配置 ======
 const credentials = reactive({
   appId: import.meta.env.VITE_APP_ID ?? '',
   appSecret: import.meta.env.VITE_APP_SECRET ?? '',
+  gatewayServer: import.meta.env.VITE_GATEWAY_SERVER ?? '',
 })
 
 const character = ref('')
@@ -201,6 +202,8 @@ const showConfigDrawer = ref(true)
 // 魔搭模式检测（isModelScopeMode 供 ConfigDrawer 使用，不可删除）
 const isModelScopePreview = import.meta.env.VITE_MODELSCOPE_PREVIEW === 'true'
 const isModelScopeMode = typeof window !== 'undefined' && !!window.__ENV__ || isModelScopePreview
+const isOSSDeploy = import.meta.env.PROD && !isModelScopeMode
+const showCredOnStart = isModelScopeMode || isOSSDeploy
 
 // BEGIN_MODELSCOPE_CRED
 // ====== 凭证弹窗 + 试用计时 ======
@@ -224,7 +227,7 @@ function clearTrial() {
 const trialStart = getTrialStart()
 const now = Date.now()
 const trialExpired = ref(trialStart > 0 && (now - trialStart) >= trialSeconds * 1000)
-const showCredModal = ref(isModelScopeMode ? (trialStart === 0 || trialExpired.value) : false)
+const showCredModal = ref(showCredOnStart ? (trialStart === 0 || trialExpired.value) : false)
 const credConnecting = ref(false)
 const credError = ref('')
 let _trialTimer = 0
@@ -242,7 +245,7 @@ function startTrialTimer(remainingSec: number) {
 }
 
 // 如果试用中但未过期，自动恢复
-if (isModelScopeMode && trialStart > 0 && !trialExpired.value) {
+if (showCredOnStart && trialStart > 0 && !trialExpired.value) {
   const elapsed = (now - trialStart) / 1000
   const remaining = Math.max(0, trialSeconds - elapsed)
   if (remaining > 0) {
@@ -268,7 +271,7 @@ async function onCredentialConnect(appId: string, appSecret: string) {
     setVolume(volume.value)
     executeSsml('<speak>你好，我是你的数字人助手</speak>')
     showCredModal.value = false
-    if (isModelScopeMode && !trialExpired.value) {
+    if (showCredOnStart && !trialExpired.value) {
       setTrialStart(Date.now())
       startTrialTimer(trialSeconds)
     }
@@ -347,7 +350,7 @@ onUnmounted(() => { window.removeEventListener('beforeunload', handleBeforeUnloa
 
     <!-- BEGIN_MODELSCOPE_CRED -->
     <CredentialModal
-      v-if="isModelScopeMode"
+      v-if="showCredOnStart"
       :visible="showCredModal"
       :connecting="credConnecting"
       :error="credError"

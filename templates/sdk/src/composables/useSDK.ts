@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import type { SDKOptions, XmovAvatarInstance, LogEntry } from '../types'
 import { useCustomWidget } from './useCustomWidget'
 import { walkLabels } from '../utils/walk'
@@ -87,6 +87,10 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     sdkStatus: '--',
     interruptLatency: 0,
   })
+
+  // 离线→在线切换时的 speak 消息缓冲队列
+  const _pendingSpeak: string[] = []
+  let _isOnline = true
 
   // 帧率统计
   let frameCount = 0
@@ -207,13 +211,24 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     },
     onStatusChange(status: any) {
       currentStatus.value = status
-      const map: Record<number, string> = { 0: '在线', 1: '离线', 2: '关闭', 3: '可见', 4: '不可见' }
+      const map: Record<number, string> = { 0: '在线', 1: '离线', 2: '关闭', 3: '可见', 4: '不可见', 5: '在线' }
       performanceStats.value = {
         ...performanceStats.value,
         sdkStatus: map[status] ?? String(status),
       }
       addLog('状态', `连接${map[status] || status}`)
       addCodeSnippet(`// SDK onStatusChange: status=${status} (${map[status] || '未知'})`)
+      // 从离线恢复在线时，flush 缓冲的 speak 消息
+      // status: 0=在线 1=离线 2=关闭 3=可见 4=不可见
+      // 只有 1/2 是真正的离线状态，3/4 是可见性变化不影���播报
+      if (status === 0 || status === 5) {
+        _isOnline = true
+        // 不自动 flush——SDK 刚恢复在线时音频通道可能未就绪
+        // 留给用户手动点「④ 播放」调 flushSpeakQueue()
+      } else if (status === 1 || status === 2) {
+        _isOnline = false
+      }
+      // SDK 回调里的"离线"可能是 speak 结束后的正常状态切换，不应影响队列
     },
     onWalkStateChange(status: string) {
       currentWalkState.value = status
@@ -299,8 +314,9 @@ export function useSDK(containerId: string, logger: SdkLogger) {
 
   function executeSsml(ssml: string) {
     const sdk = sdkInstance.value
-    if (!sdk || !isInitialized.value) {
-      addLog('警告', 'SDK 尚未初始化')
+    if (!sdk || !isInitialized.value || !_isOnline) {
+      _pendingSpeak.push(ssml)
+      addLog('缓冲', `SDK 未就绪，消息已缓冲（队列 ${_pendingSpeak.length} 条）`)
       return
     }
     if (_voiceState === 'start') {
@@ -344,6 +360,36 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     addCodeSnippet(`sdk.speak(\`${ssml}\`, true, true)`)
   }
 
+  // 连接恢复后逐条播放缓冲消息
+  function flushSpeakQueue() {
+    if (_pendingSpeak.length === 0) return
+    addLog('缓冲', `恢复播放缓冲消息（共 ${_pendingSpeak.length} 条）`)
+    while (_pendingSpeak.length > 0) {
+      const ssml = _pendingSpeak.shift()!
+      executeSsml(ssml)
+    }
+  }
+
+  // 等待 SDK 状态回调确认在线（status=0|5），超时默认 10s
+  function waitForOnline(timeout = 10000): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (currentStatus.value === 0 || currentStatus.value === 5) {
+        resolve(true)
+        return
+      }
+      const stop = watch(currentStatus, (status) => {
+        if (status === 0 || status === 5) {
+          stop()
+          resolve(true)
+        }
+      })
+      setTimeout(() => {
+        stop()
+        resolve(false)
+      }, timeout)
+    })
+  }
+
   function interrupt() {
     const sdk = sdkInstance.value
     if (!sdk) return
@@ -369,17 +415,31 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     const sdk = sdkInstance.value
     if (!sdk) return
     sdk.offlineMode()
+    _isOnline = false
     addApiCall('offlineMode', '{}')
     addCodeSnippet('sdk.offlineMode()')
     addLog('状态', '数字人已断开')
   }
 
+  function online() {
+    const sdk = sdkInstance.value
+    if (!sdk) return
+    sdk.onlineMode()
+    sdk.changeAvatarVisible(true)
+    addApiCall('onlineMode', '{}')
+    addCodeSnippet('sdk.onlineMode(); sdk.changeAvatarVisible(true)')
+    addLog('状态', '数字人正在恢复在线...')
+    _isOnline = true
+    // flush 由 onStatusChange(status=0|5) 回调触发
+  }
+
   function destroy() {
     stopFpsMonitor()
     if (sdkInstance.value) {
+      sdkInstance.value.interrupt('user')
       sdkInstance.value.offlineMode()
       sdkInstance.value.destroy()
-      addCodeSnippet('sdk.offlineMode(); sdk.destroy()')
+      addCodeSnippet('sdk.interrupt("user"); sdk.offlineMode(); sdk.destroy()')
       sdkInstance.value = null
     }
     isInitialized.value = false
@@ -390,6 +450,8 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     _voiceState = 'end'
     _sendSpeakTime = 0
     _renderDuration = 0
+    _pendingSpeak.length = 0
+    _isOnline = true
   }
 
   return {
@@ -409,6 +471,9 @@ export function useSDK(containerId: string, logger: SdkLogger) {
     interrupt,
     setVolume,
     offline,
+    online,
+    flushSpeakQueue,
+    waitForOnline,
     destroy,
   }
 }

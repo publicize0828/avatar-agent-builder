@@ -2,14 +2,6 @@
 
 > 基于魔珐有灵（XmovAvatar）SDK 的 AI 数字人纯对话交互 Demo
 
-## 在线体验
-
-👉 [https://media.youyan.xyz/pure-qa-demo/index.html](https://media.youyan.xyz/pure-qa-demo/index.html)
-
-打开页面 → 点击「✨ 连接数字人」→ 输入您的 APP ID 和 APP SECRET → 开始对话。
-
-> APP ID 和 APP SECRET 在[魔珐星云官网](https://xingyun3d.com/)注册后，应用管理页面获取。
-
 ## 项目结构
 
 ```
@@ -43,17 +35,9 @@ pure-qa-demo/
 ## 快速开始
 
 ```bash
-# 安装依赖
 pnpm install
-
-# 本地开发
 pnpm dev
-
-# 构建
 pnpm build
-
-# OSS 构建（生产 CDN 部署）
-pnpm build:oss
 ```
 
 ## 三种交互模式
@@ -163,34 +147,14 @@ const personas = {
 }
 ```
 
-## 部署模式
-
-| 平台 | 凭证入口 | ASR/LLM 凭证 | 试用计时 |
-|------|---------|-------------|---------|
-| 本地 dev | ConfigPanel 输入框 | `.env` 文件 | 无 |
-| OSS CDN | CredentialModal 弹窗 | `.env` 文件（构建时写死） | 无 |
-| ModelScope | CredentialModal 弹窗 | `window.__ENV__`（运行时注入） | 5 分钟 |
-
-```ts
-// 部署模式检测
-const isModelScopeMode = !!window.__ENV__     // 魔搭运行时注入
-const isOSSDeploy = import.meta.env.PROD && !isModelScopeMode  // OSS 构建
-const showCredOnStart = isModelScopeMode || isOSSDeploy         // 弹窗凭证
-```
-
 ## 环境变量
 
 ```env
-# SDK 凭证（用户在弹窗/面板填写，无需配置）
 VITE_SDK_APP_ID=
 VITE_SDK_APP_SECRET=
-
-# LLM 大模型（阿里百炼 DashScope OpenAI 兼容协议）
 VITE_LLM_API_KEY=
 VITE_LLM_ENDPOINT=https://dashscope.aliyuncs.com/compatible-mode/v1
 VITE_LLM_MODEL=qwen-flash
-
-# ASR 语音识别（腾讯云实时语音识别 WebSocket）
 VITE_ASR_APP_ID=
 VITE_ASR_SECRET_ID=
 VITE_ASR_SECRET_KEY=

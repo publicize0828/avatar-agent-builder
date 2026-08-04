@@ -5,21 +5,23 @@ import type { SessionData, AppStatus } from '../types'
 
 export type { StateName, StateDef }
 
+// 模块级共享响应式 store —— 所有消费者读写同一个 session
+export const session = reactive<SessionData>({
+  businessType: '',
+  cardNo: '',
+  idNo: '',
+  reason: '',
+  receiptNo: '',
+  isModifying: false,
+})
+
 export function useStateMachine() {
   const currentState = ref<StateName>('welcome')
   const appStatus = ref<AppStatus>('normal')
 
-  const session = reactive<SessionData>({
-    businessType: '',
-    cardNo: '',
-    idNo: '',
-    reason: '',
-    receiptNo: '',
-  })
-
   // 每个状态的重试计数（纯数据，非响应式）
   const retryCount: Record<StateName, number> = {
-    welcome: 0, ask_card_no: 0, ask_id_no: 0, ask_reason: 0, confirm: 0, done: 0, unsupported: 0,
+    welcome: 0, ask_card_no: 0, ask_id_no: 0, ask_reason: 0, modify_field: 0, confirm: 0, done: 0, unsupported: 0,
   }
 
   const state = computed<StateDef>(() => STATES[currentState.value])
@@ -40,6 +42,14 @@ export function useStateMachine() {
     if (!s.widgetConfig) return null
 
     switch (s.widgetConfig.type) {
+      case 'input':
+        {
+          const dv = stateName === 'ask_card_no' ? session.cardNo
+            : stateName === 'ask_id_no' ? session.idNo
+            : stateName === 'ask_reason' ? session.reason
+            : ''
+          return { ...s.widgetConfig, defaultValue: dv }
+        }
       case 'confirm':
         return {
           ...s.widgetConfig,
@@ -66,9 +76,11 @@ export function useStateMachine() {
     retryCount[currentState.value] = 0
     // 回到欢迎页时清空会话数据
     if (next === 'welcome') {
-      Object.assign(session, { businessType: '', cardNo: '', idNo: '', reason: '', receiptNo: '' })
+      Object.assign(session, { businessType: '', cardNo: '', idNo: '', reason: '', receiptNo: '', isModifying: false })
       Object.keys(retryCount).forEach(k => retryCount[k as StateName] = 0)
     }
+    // 回到确认页时退出修改模式
+    if (next === 'confirm') session.isModifying = false
     currentState.value = next
   }
 
@@ -102,7 +114,6 @@ export function useStateMachine() {
   return {
     currentState,
     state,
-    session,
     appStatus,
     progressSteps,
     widgetConfigFor,

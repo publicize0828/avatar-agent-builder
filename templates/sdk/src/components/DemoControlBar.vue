@@ -41,9 +41,16 @@
           <button v-for="(item, idx) in breakPresets" :key="'br'+idx" class="demo-tpl-btn" :class="{ active: lastClickedLabel === item.label }" @click="clickExample(item.label, item.ssml)">{{ item.label }}</button>
         </div>
       </div>
+      <div class="demo-row">
+        <span class="demo-row-label">自定义事件</span>
+        <div class="demo-row-btns">
+          <button v-for="(item, idx) in customPresets" :key="'c'+idx" class="demo-tpl-btn" :class="{ active: lastClickedLabel === item.label }" @click="clickExample(item.label, item.ssml)">{{ item.label }}</button>
+        </div>
+      </div>
     </div>
     <!-- 输入行 -->
     <div class="demo-input-row">
+      <span v-if="aiLoading" class="demo-ai-badge">AI 思考中…</span>
       <input
         ref="inputEl"
         v-model="text"
@@ -51,12 +58,19 @@
         autocomplete="off"
         readonly
         @focus="($event.target as HTMLInputElement).removeAttribute('readonly')"
-        placeholder="输入文本回车播报…"
+        :placeholder="aiLoading ? 'AI 正在生成回复…' : '输入文本回车播报；? 开头走 AI 问答…'"
         class="demo-input"
+        :class="{ 'ai-mode': text.startsWith('?') || text.startsWith('@') }"
+        :disabled="aiLoading"
         @keyup.enter="speakText"
       />
-      <button class="demo-send" :disabled="!text.trim()" @click="speakText">发送</button>
-      <button class="demo-stop" @click="stop">打断</button>
+      <button
+        class="demo-send"
+        :class="{ 'ai-send': text.startsWith('?') || text.startsWith('@') }"
+        :disabled="(!text.trim() && !aiLoading) || aiLoading"
+        @click="speakText"
+      >{{ aiLoading ? '…' : '发送' }}</button>
+      <button class="demo-stop" @click="stop" :disabled="aiLoading">打断</button>
       <button class="demo-fullscreen" @click="toggleFullscreen" title="全屏 (ESC 退出)">⛶</button>
     </div>
     </div>
@@ -64,14 +78,22 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, inject, nextTick, onMounted, onUnmounted } from 'vue'
+import { useAiChat } from '../composables/useAiChat'
+import { widgetTemplates } from '../config/templates'
 import { walkLabels, buildWalkPresets, lastWalkTarget, getWalkStepsTarget, makeWalkSpeakSsml } from '../utils/walk'
 import { SdkKey } from '../types'
 
+const _tplMap = Object.fromEntries(widgetTemplates.map(t => [t.name, t.ssml]))
+
 const sdk = inject(SdkKey)!
+
+const { loading: aiLoading, send: aiSend, messages } = useAiChat()
 
 const text = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
+const lastAiSpoken = ref(-1)
+const isCommandMode = ref(false)
 const currentState = ref('idle')
 const lastClickedLabel = ref('')
 const poweredOff = ref(false)
@@ -186,11 +208,111 @@ const breakPresets = [
   { label: '播报+注音', ssml: '<speak>\n  让每一块屏幕、每个应用、每一个终端\n  <phoneme py="ei1 ai1">AI</phoneme>\n  从"有大脑"升级到"有身体"，像真人一样自然表达和交互。\n</speak>' },
 ]
 
+const customPresets = [
+  ...widgetTemplates.map((t) => ({ label: t.name, ssml: t.ssml })),
+]
+
 function speakText() {
   const t = text.value.trim()
-  if (!t) return
+  if (!t || aiLoading.value) return
+  if (t.startsWith('@')) {
+    const cmd = t.slice(1).trim()
+    if (!cmd) return
+    text.value = ''
+    isCommandMode.value = true
+    aiSend(`${cmd}\n\n（务必在回复末尾包含 <action>动作:参数</action> 控制标签。可用动作：init/speak/walk/interrupt/volume/power-on/power-off/template:图片展示|视频播放|网站链接|3D模型|文本卡片|多模态组合|背景音乐/bg/panel-on/panel-off/devtools-on/devtools-off/subtitle-on/subtitle-off/bg-on/bg-off）`)
+    return
+  }
+  if (t.startsWith('?')) {
+    const question = t.slice(1).trim()
+    if (!question) return
+    text.value = ''
+    isCommandMode.value = false
+    aiSend(`请用简洁的口语回答，不超过100字，适合数字人播报：${question}`)
+    return
+  }
   sdk?.executeSsml(`<speak>${t}</speak>`)
   text.value = ''
+}
+
+// AI 完成后
+watch(aiLoading, (now, was) => {
+  if (was && !now) {
+    const last = messages.value[messages.value.length - 1]
+    if (last?.role === 'assistant' && messages.value.length - 1 > lastAiSpoken.value) {
+      lastAiSpoken.value = messages.value.length - 1
+      if (isCommandMode.value) {
+        const action = parseAction(last.content)
+        if (action) executeAction(action)
+      }
+    }
+    isCommandMode.value = false
+    nextTick(() => inputEl.value?.focus())
+  }
+})
+
+function cleanForSpeech(text: string): string {
+  return text.replace(/<action>[\s\S]*?<\/action>/g, '').replace(/```[\s\S]*?```/g, '').replace(/`[^`]+`/g, '').replace(/[#*_~>\[\]|\\-]/g, '').replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim()
+}
+
+function parseAction(text: string): { type: string; arg?: string } | null {
+  const m = text.match(/<action>([\s\S]*?)<\/action>/)
+  if (!m) return null
+  const inner = m[1].trim()
+  if (!inner) return null
+  const colon = inner.indexOf(':')
+  if (colon === -1) return { type: inner }
+  return { type: inner.slice(0, colon).trim(), arg: inner.slice(colon + 1).trim() }
+}
+
+function executeAction(a: { type: string; arg?: string }) {
+  const xSdk = (window as any).__xmovSdk
+  const ui = (window as any).__youlingUi
+  if (!ui && !xSdk) return
+  switch (a.type) {
+    case 'speak': xSdk?.speak(`<speak>${a.arg}</speak>`, true, true); break
+    case 'template': { const ssml = _tplMap[a.arg!]; if (ssml) xSdk?.speak(ssml, true, true); break }
+    case 'walk': {
+      const labels = walkLabels.value
+      const target = labels.includes(a.arg!) ? a.arg! : labels[labels.length - 1] || a.arg!
+      xSdk?.speak(`<speak><ue4event><type>walk</type><data><target>${target}</target></data></ue4event></speak>`, true, true)
+      break
+    }
+    case 'interrupt': xSdk?.interrupt('user'); break
+    case 'volume': if (ui?.setVolume) { ui.setVolume(Number(a.arg)) } else { xSdk?.setVolume(Number(a.arg) / 100) }; break
+    case 'bg': ui?.setBg(a.arg!); break
+    case 'panel-on': ui?.showPanel(); break
+    case 'panel-off': ui?.hidePanel(); break
+    case 'devtools-on': ui?.showDevTools(); break
+    case 'devtools-off': ui?.hideDevTools(); break
+    case 'subtitle-on': ui?.subtitleOn(); break
+    case 'subtitle-off': ui?.subtitleOff(); break
+    case 'bg-on': ui?.bgOn(); break
+    case 'bg-off': ui?.bgOff(); break
+    case 'init': ui?.initSdk(); break
+    case 'power-off': ui?.powerOff(); break
+    case 'power-on': ui?.powerOn(); break
+    case 'widget-clear': ui?.clearWidgets(); break
+    case 'character': ui?.setCharacter(a.arg!); break
+    case 'voice': ui?.setVoice(a.arg!); break
+    case 'sdk-bg': ui?.setSdkBg(a.arg!); break
+    case 'style': ui?.setStyle(a.arg!); break
+    case 'apply-config': ui?.applyConfig(); break
+    case 'devtools-size': {
+      if (a.arg) {
+        if (a.arg.startsWith('+') || a.arg.startsWith('-')) {
+          const [dw, dh] = a.arg.slice(1).split(',').map(Number)
+          const sign = a.arg.startsWith('-') ? -1 : 1
+          const cur = ui?.getDevSize()
+          if (cur) ui?.setDevSize(cur.w + sign * dw, cur.h + sign * dh)
+        } else {
+          const parts = a.arg.split(/[,xX]/).map(Number)
+          if (parts.length === 2) ui?.setDevSize(parts[0], parts[1])
+        }
+      }
+      break
+    }
+  }
 }
 
 function clickExample(label: string, ssml: string) {

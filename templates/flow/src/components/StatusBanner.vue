@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { AppStatus } from '../types'
-defineProps<{ status: AppStatus }>()
+defineProps<{ status: AppStatus; sdkError?: string }>()
 </script>
 
 <template>
   <Transition name="banner-slide">
-    <div v-if="status === 'network_error'" class="status-banner status-banner--error">
-      🔴 网络已断开，数字人进入离线模式
+    <div v-if="sdkError || status === 'network_error'" class="status-banner status-banner--error">
+      {{ sdkError || '🔴 网络已断开，数字人进入离线模式' }}
     </div>
     <div v-else-if="status === 'asr_unavailable'" class="status-banner status-banner--warning">
       ⚠️ 语音服务不可用，请使用文字输入

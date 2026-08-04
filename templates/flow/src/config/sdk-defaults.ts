@@ -1,4 +1,4 @@
-import type { LayoutConfig } from '../lib/sdk-core'
+import type { LayoutConfig } from '@xmov/sdk-core'
 
 /** 半身居中：数字人在上半屏垂直居中 */
 export function getLayoutHalfCenter(): LayoutConfig {

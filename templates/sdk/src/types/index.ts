@@ -113,6 +113,12 @@ export interface SdkApi {
   executeSsml: (ssml: string) => void
   interrupt: () => void
   setVolume: (vol: number) => void
+  offline: () => void
+  online: () => void
+  flushSpeakQueue: () => void
+  waitForOnline: (timeout?: number) => Promise<boolean>
+  destroy: () => void
+  initSDK: (options: { appId: string; appSecret: string; config?: any }) => Promise<boolean>
 }
 
 export const SdkKey: InjectionKey<SdkApi> = Symbol('sdk')

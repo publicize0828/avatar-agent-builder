@@ -55,7 +55,7 @@ export function useSDK(containerId: string, logger: SdkLogger = noopLogger) {
 
       sdk = new window.XmovAvatar({
         env: 'production',
-        enableClientInterrupt: true,
+        enableClientInterrupt: false,
         proxyWidget: {},
         config: {
           layout: {
@@ -91,7 +91,6 @@ export function useSDK(containerId: string, logger: SdkLogger = noopLogger) {
       return true
     } catch (err: any) {
       const msg = err?.message ?? String(err)
-      console.error('[useSDK] init failed:', err)
       lastInitError.value = msg
       logger.error('[useSDK] init failed:', msg)
       return false
@@ -129,7 +128,6 @@ export function useSDK(containerId: string, logger: SdkLogger = noopLogger) {
   function interrupt() {
     if (!sdk) return
     sdk.interrupt('user')
-    sdk.idle()
   }
 
   function setVolume(vol: number) {

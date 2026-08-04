@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 
-defineProps<{ disabled: boolean; recording: boolean; asrDisabled: boolean }>()
-const emit = defineEmits<{ voice: [text: string]; text: [text: string]; 'ptt-start': []; 'ptt-end': [] }>()
+const props = defineProps<{ disabled: boolean; recording: boolean; asrDisabled: boolean; maxlength?: number }>()
+const emit = defineEmits<{ voice: [text: string]; text: [text: string]; 'ptt-start': []; 'ptt-end': []; input: [text: string] }>()
 const textInput = ref('')
 
+const hasLimit = computed(() => props.maxlength != null && props.maxlength < 524288)
+const charCount = computed(() => textInput.value.length)
+const limitNear = computed(() => hasLimit.value && charCount.value >= props.maxlength! * 0.85)
+const limitReached = computed(() => hasLimit.value && charCount.value >= props.maxlength!)
+
+function onInput(e: Event) {
+  const v = (e.target as HTMLInputElement).value
+  textInput.value = v
+  emit('input', v)
+}
 function submitText() {
   const t = textInput.value.trim()
   if (!t) return
@@ -26,7 +36,8 @@ function onKeyup(e: KeyboardEvent) { if (e.key === 'Enter') submitText() }
       <span v-else class="pulse-dot" />
     </button>
     <div class="text-input-wrap">
-      <input v-model="textInput" type="text" placeholder="输入文字..." :disabled="disabled" @keyup="onKeyup" />
+      <input :value="textInput" @input="onInput" type="text" placeholder="输入文字..." :disabled="disabled" :maxlength="maxlength ?? 524288" @keyup="onKeyup" />
+      <span v-if="hasLimit" class="char-count" :class="{ near: limitNear, reached: limitReached }">{{ charCount }}/{{ maxlength }}</span>
       <button class="send-btn" @click="submitText" :disabled="disabled">发送</button>
     </div>
   </div>
@@ -49,4 +60,8 @@ function onKeyup(e: KeyboardEvent) { if (e.key === 'Enter') submitText() }
 .text-input-wrap input:disabled { opacity: .4; }
 .send-btn { background: #e5333b; border: none; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0; padding: 6px 16px; border-radius: 16px; }
 .send-btn:disabled { opacity: .3; cursor: not-allowed; }
+
+.char-count { font-size: 11px; color: #bbb; flex-shrink: 0; white-space: nowrap; }
+.char-count.near { color: #f59e0b; }
+.char-count.reached { color: #ef4444; font-weight: 600; }
 </style>

@@ -1,9 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { session } from '../../composables/useStateMachine'
 
-const props = defineProps<{ title: string; placeholder: string; hint?: string; inputmode?: 'numeric' | 'text'; maxlength?: number; submitLabel?: string; validate?: 'cardNo' | 'idNo' }>()
+const props = defineProps<{ title: string; placeholder: string; hint?: string; inputmode?: 'numeric' | 'text'; maxlength?: number; submitLabel?: string; validate?: 'cardNo' | 'idNo'; defaultValue?: string }>()
 const emit = defineEmits<{ submit: [value: string] }>()
-const inputValue = ref('')
+const inputValue = ref(props.defaultValue ?? '')
+
+// store → input：外部 session 变化时同步到输入框
+watch(() => props.defaultValue, (v) => {
+  if (v !== undefined && v !== inputValue.value) inputValue.value = v
+})
+
+// input → store：用户输入实时写入模块级 session
+function onInput(e: Event) {
+  const v = (e.target as HTMLInputElement).value
+  inputValue.value = v
+  if (props.validate === 'cardNo') session.cardNo = v
+  else if (props.validate === 'idNo') session.idNo = v
+  else session.reason = v
+}
+
 const error = ref('')
 
 function doSubmit() {
@@ -15,8 +31,9 @@ function doSubmit() {
     if (!/^\d{16,19}$/.test(digits)) { error.value = '卡号格式错误：应为 16-19 位数字'; return }
     emit('submit', digits)
   } else if (props.validate === 'idNo') {
-    if (!/^\d{17}[\dXx]$/.test(val)) { error.value = '身份证号格式错误：应为 18 位'; return }
-    emit('submit', val)
+    const digits = val.replace(/\s/g, '')
+    if (!/^\d{17}[\dXx]$/.test(digits)) { error.value = '身份证号格式错误：应为 18 位'; return }
+    emit('submit', digits)
   } else {
     emit('submit', val)
   }
@@ -26,7 +43,7 @@ function doSubmit() {
 <template>
   <div class="widget-card">
     <div class="widget-title">{{ title }}</div>
-    <input v-model="inputValue" class="widget-input" :placeholder="placeholder" :inputmode="inputmode || 'text'" :maxlength="maxlength ?? 100" @keyup.enter="doSubmit" />
+    <input :value="inputValue" @input="onInput" class="widget-input" :placeholder="placeholder" :inputmode="inputmode || 'text'" :maxlength="maxlength ?? 100" @keyup.enter="doSubmit" />
     <p v-if="error" class="widget-error">{{ error }}</p>
     <p v-else-if="hint" class="widget-hint">{{ hint }}</p>
     <button class="widget-submit" @click="doSubmit">{{ submitLabel || '提交' }}</button>

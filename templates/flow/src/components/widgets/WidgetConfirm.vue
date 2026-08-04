@@ -27,7 +27,7 @@ const emit = defineEmits<{ action: [item: PickerOption] }>()
 .field-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
 .field-row:last-child { border-bottom: none; }
 .field-key { color: #999; }
-.field-val { color: #1a1a1a; font-weight: 500; }
+.field-val { color: #1a1a1a; font-weight: 500; word-break: break-all; max-width: 60%; text-align: right; }
 .picker-list { display: flex; flex-direction: column; gap: 8px; }
 .picker-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px; background: #f8f9fc; border: 1px solid #eef0f5; color: #1a1a1a; font-size: 15px; cursor: pointer; transition: background .15s, border-color .15s; text-align: left; -webkit-tap-highlight-color: transparent; }
 .picker-item:hover { background: #fff0f0; border-color: #fcc; }

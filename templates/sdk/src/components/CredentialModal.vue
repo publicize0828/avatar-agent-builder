@@ -17,7 +17,7 @@
             <div class="invite-card-code">
               <span v-for="(ch, i) in inviteCode.split('')" :key="i" class="code-char">{{ ch }}</span>
             </div>
-            <div class="invite-card-hint">注册<a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank" @click.stop>魔珐星云</a>时填入邀请码即可获得</div>
+            <div class="invite-card-hint">注册<a href="https://xingyun3d.com/?__XINGYUN3D_UTM__" target="_blank" @click.stop>魔珐星云</a>时填入邀请码即可获得</div>
             <div class="invite-card-reward">
               <span class="reward-num">1000</span>
               <span class="reward-unit">积分</span>
@@ -33,7 +33,7 @@
           <div class="cred-steps-grid">
             <div class="step-card">
               <span class="step-num">01</span>
-              <span class="step-text">登录<br><a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank">魔珐星云官网</a></span>
+              <span class="step-text">登录<br><a href="https://xingyun3d.com/?__XINGYUN3D_UTM__" target="_blank">魔珐星云官网</a></span>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-card">
@@ -109,7 +109,7 @@ function env(key: string, fallback = '') {
 
 const appId = ref(noTrial.value ? '' : env('VITE_APP_ID'))
 const appSecret = ref(noTrial.value ? '' : env('VITE_APP_SECRET'))
-const inviteCode = 'JMVAYB4RB2'
+const inviteCode = '__XINGYUN3D_INVITE_CODE__'
 const copied = ref(false)
 
 watch(() => noTrial.value, (v) => {

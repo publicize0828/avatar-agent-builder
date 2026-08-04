@@ -4,7 +4,6 @@ import { buildASRSignature } from './signature'
 
 const PCM_BUFFER_SIZE = 4096
 const SAMPLE_RATE = 16000
-const MIN_FINAL_TEXT_LENGTH = 2
 
 function startAudioCapture(stream: MediaStream, ws: WebSocket) {
   const audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE })
@@ -22,7 +21,8 @@ function startAudioCapture(stream: MediaStream, ws: WebSocket) {
     }
     ws.send(pcm.buffer)
     sentCount++
-    if (sentCount % 100 === 0) console.log('[ASR] 已发送音频块:', sentCount)
+
+
   }
 
   source.connect(processor)
@@ -46,11 +46,68 @@ export function useASR() {
   let processor: ScriptProcessorNode | null = null
   let source: MediaStreamAudioSourceNode | null = null
 
+  // 断线重连
+  const MAX_RECONNECT = 5
+  let reconnectCount = 0
+  let reconnectTimer = 0
+  let cachedConfig: any = null
+
+  async function connectWS(config: any): Promise<WebSocket> {
+    const wsUrl = await buildASRSignature(config.appId, config.secretId, config.secretKey, {
+      vadSilenceMs: config.vadSilenceMs ?? 400,
+      noiseThreshold: config.noiseThreshold ?? 0.2,
+    })
+    return new Promise<WebSocket>((resolve, reject) => {
+      const socket = new WebSocket(wsUrl)
+      socket.binaryType = 'arraybuffer'
+      socket.onopen = () => { reconnectCount = 0; resolve(socket) }
+      socket.onerror = () => { reject(new Error('ASR WebSocket 连接失败')) }
+      socket.onclose = () => {
+        // 非主动关闭（stop() 会先置 ws=null），尝试重连
+        if (ws && isListening.value && reconnectCount < MAX_RECONNECT) {
+          const delay = Math.min(1000 * Math.pow(2, reconnectCount), 10000)
+          reconnectCount++
+          clearTimeout(reconnectTimer)
+          reconnectTimer = window.setTimeout(async () => {
+            if (!isListening.value) return
+            try {
+              ws = await connectWS(cachedConfig)
+              // 恢复消息处理
+              ws.onmessage = onMessage
+            } catch {
+              error.value = 'ASR 重连失败，请检查网络后重试'
+              stop()
+            }
+          }, delay)
+        }
+        isListening.value = false
+      }
+    })
+  }
+
+  function onMessage(event: MessageEvent) {
+    try {
+      const msg = JSON.parse(event.data as string)
+      if (msg.code !== 0) { error.value = msg.message || 'ASR 识别错误'; return }
+      const text = msg.result?.voice_text_str ?? ''
+      const sliceType = msg.result?.slice_type ?? 0
+      if (sliceType === 2) {
+        finalText.value += text
+        if (text.trim().length >= 2) cachedConfig?.onResult?.(text, true)
+      } else {
+        partialText.value = text
+        cachedConfig?.onResult?.(text, false)
+      }
+    } catch { /* 无法解析返回数据，忽略 */ }
+  }
+
   async function start(config: AsrConfig & {
     appId: string
     secretId: string
     secretKey: string
     onResult?: (text: string, isFinal: boolean) => void
+    vadSilenceMs?: number
+    noiseThreshold?: number
   }) {
     if (isListening.value) return
     stop()
@@ -58,41 +115,15 @@ export function useASR() {
     error.value = ''
     partialText.value = ''
     finalText.value = ''
+    cachedConfig = config
 
     try {
-      console.log('[ASR] 请求麦克风...')
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      console.log('[ASR] 麦克风已获取')
+      ws = await connectWS(config)
+      ws.onmessage = onMessage
+      isListening.value = true
 
-      console.log('[ASR] 生成签名...')
-      const wsUrl = await buildASRSignature(config.appId, config.secretId, config.secretKey)
-      console.log('[ASR] WebSocket 连接中...')
-
-      await new Promise<void>((resolve, reject) => {
-        ws = new WebSocket(wsUrl)
-        ws.binaryType = 'arraybuffer'
-        ws.onopen = () => { console.log('[ASR] WebSocket 已连接'); isListening.value = true; resolve() }
-        ws.onerror = (e) => { console.error('[ASR] WebSocket 错误', e); reject(new Error('ASR WebSocket 连接失败')) }
-        ws.onclose = (e) => { console.log('[ASR] WebSocket 关闭', e.code, e.reason); isListening.value = false }
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data as string)
-            console.log('[ASR] 收到消息', msg.code, msg.result?.slice_type, msg.result?.voice_text_str?.substring(0, 20))
-            if (msg.code !== 0) { error.value = msg.message || 'ASR 识别错误'; return }
-            const text = msg.result?.voice_text_str ?? ''
-            const sliceType = msg.result?.slice_type ?? 0
-            if (sliceType === 2) {
-              finalText.value += text
-              if (text.trim().length >= MIN_FINAL_TEXT_LENGTH) config.onResult?.(text, true)
-            } else {
-              partialText.value = text
-              config.onResult?.(text, false)
-            }
-          } catch { console.warn('[ASR] 无法解析返回数据') }
-        }
-      })
-
-      const capture = startAudioCapture(mediaStream, ws!)
+      const capture = startAudioCapture(mediaStream, ws)
       audioCtx = capture.audioCtx; source = capture.source; processor = capture.processor
     } catch (e: any) {
       error.value = e?.message ?? String(e)
@@ -102,7 +133,9 @@ export function useASR() {
 
   function stop() {
     isListening.value = false
-    if (ws) { ws.close(); ws = null }
+    clearTimeout(reconnectTimer)
+    reconnectCount = 0
+    if (ws) { const s = ws; ws = null; s.close() }
     if (processor) { processor.disconnect(); processor = null }
     if (source) { source.disconnect(); source = null }
     if (audioCtx) { audioCtx.close(); audioCtx = null }

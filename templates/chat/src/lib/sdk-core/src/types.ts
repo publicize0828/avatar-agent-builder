@@ -81,4 +81,5 @@ export declare class XmovAvatar {
   changeLayout(cfg: LayoutConfig): void
   changeWalkConfig(cfg: WalkConfig): void
   switchInvisibleMode(): void
+  changeAvatarVisible(visible: boolean): void
 }

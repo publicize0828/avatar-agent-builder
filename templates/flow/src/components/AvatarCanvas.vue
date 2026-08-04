@@ -43,7 +43,7 @@ defineProps<{
 /* PIP 模式：数字人缩小到右下角浮窗 */
 .canvas-wrapper.pip-mode {
   position: absolute;
-  bottom: var(--pip-bottom, 120px);
+  bottom: var(--pip-bottom, 154px);
   right: 16px;
   width: 100px;
   height: 100px;

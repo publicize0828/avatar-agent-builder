@@ -1,7 +1,12 @@
 import { ref, shallowRef, onUnmounted } from 'vue'
 import { escapeXml } from '../utils/xml'
 
-function buildSDKConfig(containerId: string, options: { appId: string; appSecret: string; gatewayServer: string; onSubtitle?: (text: string) => void; onSpeakEnd?: () => void }) {
+function buildSDKConfig(containerId: string, options: {
+  appId: string; appSecret: string; gatewayServer: string
+  onSpeakEnd?: () => void
+  proxyWidget?: Record<string, (data: any) => void>
+  onMessage?: (data: any) => void
+}) {
   return {
     containerId,
     appId: options.appId,
@@ -9,14 +14,11 @@ function buildSDKConfig(containerId: string, options: { appId: string; appSecret
     gatewayServer: options.gatewayServer,
     env: 'production' as const,
     enableLogger: false,
-    onWidgetEvent: (data: any) => {
-      if (data?.type === 'subtitle_on' && data.text) {
-        options.onSubtitle?.(data.text)
-      }
-    },
+    proxyWidget: options.proxyWidget ?? {},
     onSpeakStateChange(state: string) {
       if (state === 'speak_end') options.onSpeakEnd?.()
     },
+    onMessage: options.onMessage,
     onWalkStateChange() {},
     onRenderChange() {},
     onStatusChange() {},
@@ -30,7 +32,12 @@ export function useSDK(containerId: string) {
   const downloadProgress = ref(0)
   const initError = ref('')
 
-  async function init(options: { appId: string; appSecret: string; gatewayServer: string; onSubtitle?: (text: string) => void; onSpeakEnd?: () => void }) {
+  async function init(options: {
+    appId: string; appSecret: string; gatewayServer: string
+    onSpeakEnd?: () => void
+    proxyWidget?: Record<string, (data: any) => void>
+    onMessage?: (data: any) => void
+  }) {
     if (isInitializing.value) return false
     isInitializing.value = true
     downloadProgress.value = 0
@@ -50,7 +57,6 @@ export function useSDK(containerId: string) {
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       initError.value = msg
-      console.error('[useSDK]', msg)
       return false
     } finally {
       isInitializing.value = false
@@ -63,7 +69,6 @@ export function useSDK(containerId: string) {
 
   function interrupt() {
     sdk.value?.interrupt('user')
-    sdk.value?.idle()
   }
 
   function destroy() {
@@ -77,5 +82,5 @@ export function useSDK(containerId: string) {
 
   onUnmounted(() => destroy())
 
-  return { isInitialized, isInitializing, downloadProgress, initError, init, speak, interrupt, destroy }
+  return { isInitialized, isInitializing, downloadProgress, initError, init, speak, interrupt, destroy, getSdk: () => sdk.value }
 }

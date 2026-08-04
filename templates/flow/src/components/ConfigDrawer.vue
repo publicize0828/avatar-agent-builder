@@ -36,8 +36,8 @@ function showCredModal() { (window as any).__youlingUi?.showCredModal?.() }
 
             <div class="cfg-help">
               <div class="help-title">📋 如何获取 APP ID 和 Secret？</div>
-              <p>1. 访问 <a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank">魔珐星云官网</a> 注册账号</p>
-              <p>2. 注册时填入邀请码 <b class="invite-code">JMPADSWRTX</b>（可获 1000 积分）</p>
+              <p>1. 访问 <a href="https://xingyun3d.com/?__XINGYUN3D_UTM__" target="_blank">魔珐星云官网</a> 注册账号</p>
+              <p>2. 注册时填入邀请码 <b class="invite-code">__XINGYUN3D_INVITE_CODE__</b>（可获 1000 积分）</p>
               <p>3. 登录后创建横屏应用，复制 <b>APP ID</b> 和 <b>APP SECRET</b></p>
               <p>4. 粘贴到上方输入框，点击初始化</p>
             </div>

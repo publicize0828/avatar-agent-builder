@@ -2,14 +2,6 @@
 
 > 基于魔珐有灵（XmovAvatar）SDK 的全功能能力展示应用，集成 AI 助手、SSML 动作控制、Widget 卡片、代码游乐场
 
-## 在线体验
-
-👉 [https://media.youyan.xyz/youling-lite-sdk/demo/index.html](https://media.youyan.xyz/youling-lite-sdk/demo/index.html)
-
-打开页面 → 点击「✨ 连接数字人」→ 输入您的 APP ID 和 APP SECRET → 体验全部功能。
-
-> APP ID 和 APP SECRET 在[魔珐星云官网](https://xingyun3d.com/)注册后，应用管理页面获取。
-
 ## 功能总览
 
 | 功能 | 技术 | 说明 |
@@ -75,13 +67,8 @@ lite-sdk-demo/
 ## 快速开始
 
 ```bash
-# 安装依赖
 npm install
-
-# 本地开发
 npm run dev
-
-# 构建
 npm run build
 ```
 
@@ -171,16 +158,11 @@ sdk.speak(`<speak><ue4event><type>walk</type><data><target>K</target></data></ue
 ## 环境变量
 
 ```env
-# SDK 凭证（用户在弹窗填写，无需配置）
 VITE_SDK_APP_ID=
 VITE_SDK_APP_SECRET=
-
-# LLM 大模型（OpenAI 兼容协议）
 VITE_LLM_API_KEY=
 VITE_LLM_ENDPOINT=https://api.deepseek.com
 VITE_LLM_MODEL=deepseek-v4-pro
-
-# ASR 语音识别（腾讯云实时语音识别 WebSocket）
 VITE_ASR_APP_ID=
 VITE_ASR_SECRET_ID=
 VITE_ASR_SECRET_KEY=

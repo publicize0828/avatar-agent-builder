@@ -1,6 +1,6 @@
 <template>
   <Transition name="cred-fade">
-    <div v-if="visible" class="cred-overlay" @click.self="$emit('close')">
+    <div v-if="visible" class="cred-overlay">
       <div class="cred-modal">
         <!-- 头部 -->
         <div class="cred-header">
@@ -17,7 +17,7 @@
             <div class="invite-card-code">
               <span v-for="(ch, i) in inviteCode.split('')" :key="i" class="code-char">{{ ch }}</span>
             </div>
-            <div class="invite-card-hint">注册<a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank" @click.stop>魔珐星云</a>时填入邀请码即可获得</div>
+            <div class="invite-card-hint">注册<a href="https://xingyun3d.com?__XINGYUN3D_UTM__" target="_blank" @click.stop>魔珐星云</a>时填入邀请码即可获得</div>
             <div class="invite-card-reward">
               <span class="reward-num">1000</span>
               <span class="reward-unit">积分</span>
@@ -33,7 +33,7 @@
           <div class="cred-steps-grid">
             <div class="step-card">
               <span class="step-num">01</span>
-              <span class="step-text">登录<br><a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank">魔珐星云官网</a></span>
+              <span class="step-text">登录<br><a href="https://xingyun3d.com?__XINGYUN3D_UTM__" target="_blank">魔珐星云官网</a></span>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-card">
@@ -68,6 +68,7 @@
             <label>APP SECRET</label>
             <input v-model="appSecret" type="password" placeholder="请输入 APP SECRET" :disabled="connecting" />
           </div>
+          <p class="cred-env-hint">💡 LLM / ASR 凭证请复制 <code>.env.example</code> 为 <code>.env</code> 后填写</p>
         </div>
 
         <!-- 错误 -->
@@ -109,7 +110,7 @@ function env(key: string, fallback = '') {
 
 const appId = ref(noTrial.value ? '' : env('VITE_SDK_APP_ID'))
 const appSecret = ref(noTrial.value ? '' : env('VITE_SDK_APP_SECRET'))
-const inviteCode = 'JMPADSWRTX'
+const inviteCode = '__XINGYUN3D_INVITE_CODE__'
 const copied = ref(false)
 
 watch(() => noTrial.value, (v) => {
@@ -242,6 +243,8 @@ function onConnect() {
 .cred-field input::placeholder { color: #999; }
 .cred-field input:disabled { opacity: .4; }
 
+.cred-env-hint { margin: 6px 0 0; font-size: 12px; color: #888; text-align: center; }
+.cred-env-hint code { background: #f0f0f5; padding: 1px 5px; border-radius: 3px; font-size: 11px; }
 .cred-error {
   margin: 14px 28px 0; padding: 8px 12px;
   background: #fef2f2; border: 1px solid #fecaca;

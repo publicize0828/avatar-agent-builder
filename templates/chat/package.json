@@ -6,11 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "build:oss": "vue-tsc --noEmit && vite build --base /<project-name>/",
+    "build:oss": "vue-tsc --noEmit && vite build --base /pure-qa-demo/",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "release": "deploy-oss --build --dist ./dist --path pure-qa-demo/"
   },
   "dependencies": {
+    "@xmov/asr": "workspace:*",
+    "@xmov/llm": "workspace:*",
+    "@xmov/sdk-core": "workspace:*",
     "vue": "^3.5.0"
   },
   "devDependencies": {

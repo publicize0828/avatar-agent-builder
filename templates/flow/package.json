@@ -1,15 +1,20 @@
 {
-  "name": "avatar-flow-demo",
+  "name": "@xmov/bank-loss-report",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "build:oss": "vue-tsc --noEmit && vite build --base /<project-name>/",
-    "preview": "vite preview"
+    "build:oss": "vue-tsc --noEmit && vite build --base /bank-loss-report/",
+    "preview": "vite preview",
+    "release": "deploy-oss --build --dist ./dist --path bank-loss-report/",
+    "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
+    "@xmov/asr": "workspace:*",
+    "@xmov/llm": "workspace:*",
+    "@xmov/sdk-core": "workspace:*",
     "vue": "^3.5.0"
   },
   "devDependencies": {

@@ -28,7 +28,7 @@ const configOpen = ref(false)
 const copied = ref(false)
 
 function copyInvite() {
-  navigator.clipboard.writeText('JU6AD24X9V')
+  navigator.clipboard.writeText('__XINGYUN3D_INVITE_CODE__')
   copied.value = true
   setTimeout(() => { copied.value = false }, 2000)
 }
@@ -68,18 +68,20 @@ function openCredModal() {
 
           <details class="cfg-help">
             <summary>如何获取 APP ID 和 Secret？</summary>
-            <p>登录 <a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank">魔珐星云官网</a>，注册并登录账号。</p>
-            <p>邀请码：<b class="invite-code" @click="copyInvite">JU6AD24X9V</b><span v-if="copied" class="copied-hint"> 已复制</span>（注册时填入可获 1000 积分）</p>
+            <p>登录 <a href="https://xingyun3d.com/?__XINGYUN3D_UTM__" target="_blank">魔珐星云官网</a>，注册并登录账号。</p>
+            <p>邀请码：<b class="invite-code" @click="copyInvite">__XINGYUN3D_INVITE_CODE__</b><span v-if="copied" class="copied-hint"> 已复制</span>（注册时填入可获 1000 积分）</p>
             <p>在「应用管理」中创建新的横屏应用，复制页面右上角的 APP ID 和 APP SECRET。</p>
           </details>
+          <button v-if="isInitialized" class="btn-disconnect" @click="emit('destroy')">断开数字人</button>
         </div>
       </template>
       <template v-else>
         <div class="cfg-section">
           <label>数字人驱动</label>
-          <button class="btn-fill" @click="openCredModal">
+          <button v-if="!isInitialized" class="btn-fill" @click="openCredModal">
             ✨ 连接数字人
           </button>
+          <button v-else class="btn-disconnect" @click="emit('destroy')">断开数字人</button>
         </div>
       </template>
 
@@ -110,7 +112,7 @@ function openCredModal() {
   position: absolute;
   top: 20px;
   right: 20px;
-  z-index: 100;
+  z-index: 200;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -199,6 +201,13 @@ function openCredModal() {
   border-radius: 10px; width: 100%; cursor: pointer;
 }
 .btn-destroy:hover { background: #fef0f0; }
+.btn-disconnect {
+  background: transparent; border: 1px solid #ff3b30; color: #ff3b30;
+  padding: 8px 16px; font-weight: 500; font-size: 12px;
+  border-radius: 10px; width: 100%; cursor: pointer; margin-top: 6px;
+  transition: background .2s;
+}
+.btn-disconnect:hover { background: #fef0f0; }
 .init-error { font-size: 11px; color: #ff3b30; text-align: center; line-height: 1.4; }
 .cfg-help {
   font-size: 11px; color: #999; line-height: 1.6;

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted, type Component } from 'vue'
-import { useSDK as useSdkCore } from './lib/sdk-core'
-import { useASR } from './lib/asr'
-import { createLLMClient } from './lib/llm'
+import { useSDK as useSdkCore } from '@xmov/sdk-core'
+import { useASR } from '@xmov/asr'
+import { createLLMClient } from '@xmov/llm'
 import { SDK_GATEWAY } from './config/credentials'
 import { getLayoutMap } from './config/sdk-defaults'
 import { STATES } from './config/state-machine'
 import { buildSystemPrompt, parseLLMResponse } from './config/llm-prompts'
 import { useSDKStore } from './composables/useSDKStore'
-import { useStateMachine, type StateName } from './composables/useStateMachine'
+import { useStateMachine, session, type StateName } from './composables/useStateMachine'
+import { formatSdkError } from '@xmov/sdk-core'
 import { LLM_API_KEY, LLM_ENDPOINT, ASR_APP_ID, ASR_SECRET_ID, ASR_SECRET_KEY, SDK_APP_ID, SDK_APP_SECRET } from './utils/env'
 import type { PickerOption, StateDef } from './config/state-machine'
 import AvatarCanvas from './components/AvatarCanvas.vue'
@@ -24,24 +25,47 @@ import WidgetPicker from './components/widgets/WidgetPicker.vue'
 import WidgetInput from './components/widgets/WidgetInput.vue'
 import WidgetText from './components/widgets/WidgetText.vue'
 import WidgetConfirm from './components/widgets/WidgetConfirm.vue'
+import ErrorToast from './components/ErrorToast.vue'
 import type { InputSource } from './types'
-import type { SdkLogger } from './lib/sdk-core'
+import type { SdkLogger } from '@xmov/sdk-core'
 
 // ============ Widget 组件映射 ============
 const widgetMap: Record<string, Component> = { picker: WidgetPicker, input: WidgetInput, text: WidgetText, confirm: WidgetConfirm }
+
+// ============ 错误 Toast ============
+const errorToast = ref<InstanceType<typeof ErrorToast>>()
+const sdkErrorMsg = ref('')
+function showSdkError(data: any) {
+  const msg = formatSdkError(data)
+  if (msg) { sdkErrorMsg.value = msg }
+}
 
 // ============ SDK Store ============
 const sdkStore = useSDKStore()
 
 // ============ 状态机 ============
 const {
-  currentState, state, session, appStatus, progressSteps,
+  currentState, state, appStatus, progressSteps,
   widgetConfigFor, transition, recordRetry, isRetryExhausted, getRetryMessage,
   updateSession, generateReceiptNo,
 } = useStateMachine()
 
+// speak-then-transition：等当前 speak 播完再跳转状态
+const pendingNextState = ref<StateName | null>(null)
+
+function onSpeakEnd() {
+  if (pendingNextState.value) {
+    const next = pendingNextState.value
+    pendingNextState.value = null
+    if (next === 'done') {
+      updateSession({ receiptNo: generateReceiptNo() })
+    }
+    transition(next)
+  }
+}
+
 // ============ SDK ============
-const logger: SdkLogger = { log: console.log, warn: console.warn, error: console.error }
+const logger: SdkLogger = { log: () => {}, warn: () => {}, error: () => {} }
 const {
   initSDK, destroy: sdkDestroy,
   isInitialized, isInitializing, downloadProgress, lastInitError,
@@ -61,6 +85,7 @@ const showCredOnStart = isModelScopeMode || isOSSDeploy
 
 // BEGIN_MODELSCOPE_CRED
 // ====== 凭证弹窗 + 试用计时 ======
+const needCredSetup = computed(() => !sdkConfigured.value)
 const showCredModal = ref(showCredOnStart)
 const trialExpired = ref(false)
 const credConnecting = ref(false)
@@ -83,6 +108,10 @@ function startTrialTimer() {
 const sdkAppId = ref(SDK_APP_ID.value)
 const sdkAppSecret = ref(SDK_APP_SECRET.value)
 const sdkConfigured = computed(() => !!(sdkAppId.value.trim() && sdkAppSecret.value.trim()))
+// BEGIN_MODELSCOPE_CRED
+// SDK 未配置时自动弹出凭证弹窗
+if (!sdkConfigured.value) showCredModal.value = true
+// END_MODELSCOPE_CRED
 
 const configValues = computed<ConfigValues>(() => ({
   sdk: { appId: sdkAppId.value, appSecret: sdkAppSecret.value },
@@ -100,21 +129,27 @@ const asrSecretId = ref(ASR_SECRET_ID.value)
 const asrSecretKey = ref(ASR_SECRET_KEY.value)
 const asrConfigured = computed(() => !!(asrAppId.value.trim() && asrSecretId.value.trim() && asrSecretKey.value.trim()))
 const isRecording = ref(false)
+const asrText = ref('')
+let _asrTimer = 0
 
 async function handleVoiceStart() {
   if (isRecording.value || !asrConfigured.value) return
   isRecording.value = true
+  asrText.value = ''
   try {
     await asr.start({
       appId: asrAppId.value.trim(),
       secretId: asrSecretId.value.trim(),
       secretKey: asrSecretKey.value.trim(),
       onResult(text: string, isFinal: boolean) {
-        if (isFinal && text.trim()) handleUserInput(text.trim(), 'voice')
+        if (isFinal && text.trim()) {
+          asrText.value = text; handleUserInput(text.trim(), 'voice')
+          // 最终识别结果多展示 2 秒再消失
+          clearTimeout(_asrTimer); _asrTimer = window.setTimeout(() => { asrText.value = '' }, 2000)
+        } else if (text.length >= 2) asrText.value = text
       },
     })
-  } catch (e) {
-    console.error('[ASR] 启动失败:', e)
+  } catch {
     isRecording.value = false
     appStatus.value = 'asr_unavailable'
   }
@@ -122,6 +157,7 @@ async function handleVoiceStart() {
 function handleVoiceEnd() {
   asr.stop()
   isRecording.value = false
+  asrText.value = ''
 }
 
 // ============ LLM ============
@@ -147,14 +183,40 @@ function getLLMClient() {
 // ============ 核心：用户输入收口 ============
 function handleUserInput(text: string, source: InputSource, widgetIntent?: string) {
   const def = state.value
-  if (def.inputMode === 'none') return
 
-  sdkStore.subtitle.value = `🎤 "${text}"`
-
-  // widget 自带 intent → 直接跳转
+  // widget 自带 intent → 直接跳转（优先级最高，必须在 inputMode 检查之前）
   if (source === 'widget' && widgetIntent && STATES[widgetIntent as StateName]) {
+    // 从非编辑步骤跳转到编辑步骤时，标记修改模式（改完直接回确认页）
+    const jumpFrom = currentState.value
+    if ((jumpFrom === 'modify_field' || jumpFrom === 'confirm' || jumpFrom === 'done') && widgetIntent.startsWith('ask_')) {
+      session.isModifying = true
+    }
+    // widget 跳 done 时生成受理单号（LLM 路径在 handleLLMIntent 中生成，widget 路径需单独处理）
+    if (widgetIntent === 'done') updateSession({ receiptNo: generateReceiptNo() })
     transition(widgetIntent as StateName)
     return
+  }
+
+  if (def.inputMode === 'none') return
+
+  // LLM 模式下，文本匹配 picker/actions 关键词 → 快捷跳转（等效点击按钮）
+  if (def.inputMode === 'llm' && source !== 'widget') {
+    const sanitized = text.trim()
+    const options: PickerOption[] = (def.widgetConfig as any)?.picker ?? (def.widgetConfig as any)?.actions ?? []
+    if (options.length > 0) {
+      const matched = options.find(
+        p => sanitized.includes(p.value) || sanitized.includes(p.label)
+      )
+      if (matched && STATES[matched.intent as StateName]) {
+        handleLLMIntent({ reply: '', intent: matched.intent })
+        return
+      }
+    }
+    // done 页兜底：用户说"挂失"（非"修改挂失"）→ 重新办理 → welcome
+    if (currentState.value === 'done' && /^挂失$|^我要挂失$|^挂失银行卡$/.test(sanitized)) {
+      handleLLMIntent({ reply: '', intent: 'welcome' })
+      return
+    }
   }
 
   // 按输入模式分发
@@ -165,14 +227,17 @@ function handleUserInput(text: string, source: InputSource, widgetIntent?: strin
 
 function handleRegexInput(def: StateDef, text: string) {
   if (!def.regexPattern || !def.nextState) return
-  const match = text.match(def.regexPattern)
+  // 去空格后再校验：cardNo/idNo 允许用户用空格分隔数字（如 5555 5555 5555 5555 55）
+  const cleanText = text.replace(/\s/g, '')
+  const match = cleanText.match(def.regexPattern)
   if (match) {
-    let value = match[0]
-    if (def.widgetConfig && 'validate' in def.widgetConfig) {
-      value = def.widgetConfig.validate === 'cardNo' ? text.replace(/\s/g, '') : value
+    applyExtractedData(currentState.value, match[0])
+    // 修改模式：三项全填完了才回确认页，否则继续走流程（已填的步骤自然跳过）
+    if (session.isModifying && session.cardNo && session.idNo && session.reason) {
+      transition('confirm')
+    } else {
+      transition(def.nextState)
     }
-    applyExtractedData(currentState.value, value)
-    transition(def.nextState)
   } else {
     recordRetry()
     if (isRetryExhausted()) {
@@ -187,7 +252,12 @@ function handleRegexInput(def: StateDef, text: string) {
 function handlePassthroughInput(def: StateDef, text: string) {
   if (!def.nextState) return
   applyExtractedData(currentState.value, text)
-  transition(def.nextState)
+  // 修改模式：三项全填完了才回确认页
+  if (session.isModifying && session.cardNo && session.idNo && session.reason) {
+    transition('confirm')
+  } else {
+    transition(def.nextState)
+  }
 }
 
 function trySpeak(text: string) {
@@ -196,9 +266,7 @@ function trySpeak(text: string) {
 
 async function handleLLMInput(text: string) {
   if (!llmConfigured.value) {
-    sdkStore.subtitle.value = text
-    trySpeak(text)
-    if (state.value.nextState) transition(state.value.nextState)
+    trySpeak('请先配置 LLM API Key：复制 .env.example 为 .env，填写 VITE_LLM_API_KEY')
     return
   }
 
@@ -212,42 +280,61 @@ async function handleLLMInput(text: string) {
     const res = await client.chat(text, systemPrompt)
     const parsed = parseLLMResponse(res.content)
     if (parsed) {
-      sdkStore.subtitle.value = parsed.reply
       conversationHistory.value.push({ role: 'assistant', content: parsed.reply })
-      if (parsed.extractedData) updateSession(parsed.extractedData)
+      // confirm 页禁止 LLM 通过 extractedData 覆盖已确认的数据
+      if (parsed.extractedData) {
+        if (currentState.value === 'confirm') {
+          // 只允许通过 LLM 提取的数据在非 confirm 状态写入
+        } else {
+          updateSession(parsed.extractedData)
+        }
+      }
       handleLLMIntent(parsed)
     } else {
-      sdkStore.subtitle.value = res.content
       trySpeak(res.content)
     }
   } catch {
-    const errMsg = 'AI 服务暂时不可用，请稍后重试'
-    sdkStore.subtitle.value = errMsg
-    trySpeak(errMsg)
+    trySpeak('AI 服务暂时不可用，请稍后重试')
   }
 }
 
 function handleLLMIntent(parsed: { reply: string; intent: string }) {
-  // 校验 intent 是否在白名单内
-  const allowed = state.value.llmIntents
-  if (allowed && !allowed.includes(parsed.intent) && parsed.intent !== 'stay') {
-    trySpeak(parsed.reply) // 只说，不跳转
-    return
-  }
+  try {
+    // 校验 intent 是否在白名单内
+    const allowed = state.value.llmIntents
+    if (allowed && !allowed.includes(parsed.intent) && parsed.intent !== 'stay') {
+      trySpeak(parsed.reply) // 只说，不跳转
+      return
+    }
 
-  if (parsed.intent === 'stay') {
-    trySpeak(parsed.reply)
-    return
-  }
-  if (parsed.intent === 'done') {
-    updateSession({ receiptNo: generateReceiptNo() })
-    trySpeak(STATES['done'].subtitleText)
-    transition('done')
-    return
-  }
-  if (STATES[parsed.intent as StateName]) {
-    trySpeak(parsed.reply)
-    transition(parsed.intent as StateName)
+    if (parsed.intent === 'stay') {
+      trySpeak(parsed.reply)
+      return
+    }
+    // confirm 页兜底：ask_* intent 需用户明确表达了修改意图才跳转
+    if (currentState.value === 'confirm' && parsed.intent.startsWith('ask_')) {
+      const lastMsg = conversationHistory.value.filter(m => m.role === 'user').pop()?.content || ''
+      if (!/[修改改不对错了重填重输]/.test(lastMsg)) {
+        trySpeak(parsed.reply) // 只说，不跳转
+        return
+      }
+    }
+    if (parsed.intent === 'done') {
+      updateSession({ receiptNo: generateReceiptNo() })
+      transition('done')
+      return
+    }
+    if (STATES[parsed.intent as StateName]) {
+      const target = parsed.intent as StateName
+      const jumpFrom = currentState.value
+      if ((jumpFrom === 'modify_field' || jumpFrom === 'confirm' || jumpFrom === 'done') && target.startsWith('ask_')) {
+        session.isModifying = true
+      }
+      // 直接跳到目标状态 —— watch(currentState) 会自动 speak 新状态的 subtitle
+      transition(target)
+    }
+  } catch {
+    trySpeak(parsed.reply) // 降级：只说，不跳转
   }
 }
 
@@ -268,10 +355,45 @@ function speakText(text: string) {
 }
 
 // Widget 事件处理
+function goBack() {
+  const bs = state.value.backState
+  if (bs) {
+    if (session.isModifying) session.isModifying = false
+    transition(bs)
+  }
+}
 function onWidgetSelect(item: PickerOption) { handleUserInput(item.value, 'widget', item.intent) }
 function onWidgetSubmit(value: string) { handleUserInput(value, 'widget') }
 function onWidgetAction(item: PickerOption) { handleUserInput(item.value, 'widget', item.intent) }
 function onTextInput(text: string) { handleUserInput(text, 'text-bar') }
+function onBarInput(text: string) {
+  // 底部输入框实时输入 → 同步到 session → WidgetInput 自动显示
+  if (currentState.value === 'ask_card_no') session.cardNo = text
+  else if (currentState.value === 'ask_id_no') session.idNo = text
+  else if (currentState.value === 'ask_reason') session.reason = text
+}
+
+// ============ SDK 内置字幕隐藏 ============
+let _subtitleObserver: MutationObserver | null = null
+
+function hideSDKSubtitle() {
+  // 遍历所有 SDK widget 容器，隐藏不含媒体元素的（即字幕容器）
+  document.querySelectorAll('.avatar-sdk-widget-container').forEach((el) => {
+    const hasMedia = (el as HTMLElement).querySelector('img, video, canvas, iframe')
+    if (!hasMedia) (el as HTMLElement).style.display = 'none'
+  })
+}
+
+function startSubtitleObserver() {
+  stopSubtitleObserver()
+  _subtitleObserver = new MutationObserver(() => hideSDKSubtitle())
+  _subtitleObserver.observe(document.body, { childList: true, subtree: true })
+}
+
+function stopSubtitleObserver() {
+  _subtitleObserver?.disconnect()
+  _subtitleObserver = null
+}
 
 // ============ SDK 生命周期 ============
 async function handleInit() {
@@ -286,21 +408,25 @@ async function handleInit() {
       if (data?.type === 'subtitle_on' && data?.text) {
         sdkStore.subtitle.value = data.text
       }
+      if (data?.type === 'subtitle_off') {
+        sdkStore.subtitle.value = ''
+      }
+    },
+    onSpeakStateChange: (state: string) => {
+      if (state === 'speak_end') onSpeakEnd()
     },
     onStatusChange: (status: number) => {
-      // SDK status: 0=online, 1=offline
-      appStatus.value = status === 1 ? 'network_error' : 'normal'
+      if (status === 1) appStatus.value = 'network_error'
+      else { appStatus.value = 'normal'; sdkErrorMsg.value = '' }
     },
+    onMessage: (data: any) => { showSdkError(data) },
   })
   if (ok) {
-    const def = state.value
-    if (def.subtitleText) {
-      sdkStore.subtitle.value = def.subtitleText
-      speakText(def.subtitleText)
-    }
+    hideSDKSubtitle()
+    startSubtitleObserver()
   }
 }
-function handleDestroy() { sdkDestroy() }
+function handleDestroy() { stopSubtitleObserver(); sdkDestroy() }
 
 // BEGIN_MODELSCOPE_CRED
 async function onCredentialConnect(appId: string, appSecret: string) {
@@ -321,13 +447,20 @@ async function onCredentialConnect(appId: string, appSecret: string) {
         sdkStore.subtitle.value = data.text
       }
     },
-    onStatusChange: (status: number) => {
-      appStatus.value = status === 1 ? 'network_error' : 'normal'
+    onSpeakStateChange: (state: string) => {
+      console.log('[SDK onSpeakStateChange]', state)
+      if (state === 'speak_end') onSpeakEnd()
     },
+    onStatusChange: (status: number) => {
+      if (status === 1) appStatus.value = 'network_error'
+      else { appStatus.value = 'normal'; sdkErrorMsg.value = '' }
+    },
+    onMessage: (data: any) => { showSdkError(data) },
   })
   credConnecting.value = false
   if (ok) {
-    sdkStore.subtitle.value = '你好，我是你的数字人助手'
+    hideSDKSubtitle()
+    startSubtitleObserver()
     showCredModal.value = false
     if (!trialExpired.value) startTrialTimer()
   } else {
@@ -347,12 +480,25 @@ watch(() => state.value.layout, (layout) => {
   }
 })
 
-// 状态变化时更新字幕/播报
+// SDK 就绪时播报当前状态的欢迎语（延迟 500ms 等 SDK speak 就绪）
+watch(isInitialized, (ready) => {
+  if (ready) {
+    const def = state.value
+    if (def.subtitleText) {
+      setTimeout(() => speakText(def.subtitleText), 500)
+    }
+  }
+})
+
+// 状态变化时播报引导语（字幕由 SDK subtitle_on 事件驱动）
 watch(currentState, (newState) => {
+  if (!isInitialized.value) return
   const def = STATES[newState]
-  if (isInitialized.value && def.subtitleText) {
-    sdkStore.subtitle.value = def.subtitleText
-    speakText(def.subtitleText)
+  if (def.subtitleText) {
+    const text = newState === 'done' && session.receiptNo
+      ? `${def.subtitleText}。受理单号：${session.receiptNo.replace(/-/g, '')}，请记下您的受理单号`
+      : def.subtitleText
+    try { speakText(text) } catch {}
   }
 })
 
@@ -376,7 +522,7 @@ onUnmounted(() => { clearInterval(_trialTimer) })
   <div class="app-root">
     <!-- BEGIN_MODELSCOPE_CRED -->
     <CredentialModal
-      v-if="showCredOnStart"
+      v-if="showCredOnStart || needCredSetup"
       :visible="showCredModal"
       :connecting="credConnecting"
       :error="credError"
@@ -387,8 +533,8 @@ onUnmounted(() => { clearInterval(_trialTimer) })
     />
     <!-- END_MODELSCOPE_CRED -->
 
-    <StatusBanner :status="appStatus" />
-
+    <ErrorToast ref="errorToast" />
+    <StatusBanner :status="appStatus" :sdk-error="sdkErrorMsg" />
     <AvatarCanvas
       :layout="state.layout"
       :is-ready="isInitialized"
@@ -398,29 +544,38 @@ onUnmounted(() => { clearInterval(_trialTimer) })
 
     <!-- 下半屏区域 -->
     <div class="main-area">
+      <!-- 上一步按钮 -->
+      <div v-if="state.backState && widgetComponent" class="back-bar" :class="state.layout">
+        <button class="back-btn" @click="goBack">← 上一步</button>
+      </div>
       <!-- Widget 叠层 -->
       <div v-if="widgetComponent && currentWidgetConfig" class="widget-layer" :class="state.layout">
         <component
           :is="widgetComponent"
+          :key="currentState"
           v-bind="currentWidgetConfig"
           @select="onWidgetSelect"
           @submit="onWidgetSubmit"
+
           @action="onWidgetAction"
         />
       </div>
 
-      <SubtitleOverlay />
+      <SubtitleOverlay :is-pip="state.layout === 'pip'" :asr-text="asrText" />
     </div>
 
     <div class="bottom-area">
       <ProgressBar :steps="progressSteps" />
       <BottomControlBar
+        :key="currentState"
         :disabled="!isInitialized || state.inputMode === 'none'"
         :recording="isRecording"
         :asr-disabled="!asrConfigured || appStatus === 'asr_unavailable'"
+        :maxlength="state.maxInputLength"
         @ptt-start="handleVoiceStart"
         @ptt-end="handleVoiceEnd"
         @text="onTextInput"
+        @input="onBarInput"
       />
     </div>
 
@@ -452,9 +607,7 @@ body {
 }
 #app { width: 100%; max-width: 430px; }
 
-/* 隐藏 SDK 内置字幕渲染 */
-#avatar-canvas div[class*="subtitle"],
-#avatar-canvas [class*="Subtitle"] { display: none !important; }
+/* SDK 字幕由 MutationObserver 隐藏，见 initSDK 回调 */
 </style>
 
 <style scoped>
@@ -494,6 +647,29 @@ body {
 .widget-layer.pip > :deep(*) {
   width: 100%;
   max-width: 340px;
+}
+
+/* 上一步按钮 */
+.back-bar {
+  padding: 8px 16px 0;
+  z-index: 11;
+}
+.back-bar.pip {
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px 0;
+}
+.back-bar.pip .back-btn {
+  width: 100%;
+  max-width: 340px;
+}
+.back-btn {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0;
 }
 
 /* 底部控件：固定在底部 + 安全区适配 */

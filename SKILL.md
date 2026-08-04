@@ -1,75 +1,69 @@
 ---
 name: avatar-agent-builder
-description: 在任意空目录中从零创建数字人智能体应用。自动识别场景（业务流/纯对话/能力展示），从内置模板复制项目文件，引导用户改配置、本地调通。Use when 用户说"新建数字人应用""开发智能体""做 XX 场景的 Demo""搭一个数字人""创建一个数字人项目"。
+description: 从零开发数字人智能体应用。先做需求分析（场景/交互/角色），再推荐架构（状态机/纯对话/能力展示），可从内置模板快速脚手架或从零创建。Use when 用户说"新建数字人应用""开发智能体""做 XX 场景的 Demo""搭一个数字人""创建一个数字人项目""帮我做一个"。
 ---
 
 # Avatar Agent Builder
 
-从零开发交互式数字人智能体。skill 自带三个完整模板，复制即用。
+从零开发交互式数字人智能体应用。支持两种模式：**需求分析 + 从零创建**（推荐）或**模板快速脚手架**。
 
-## 场景识别
+## 工作流程
 
-根据用户需求，自动匹配三种模式之一，从 `templates/` 目录复制对应模板：
+### Step 1：需求分析（必做）
 
-| 用户描述 | 匹配模式 | 模板 |
-|---------|---------|------|
-| "挂号" "办证" "理赔" "开户" "流程" "步骤" "引导" "表单" | **业务流** | `templates/flow/` |
-| "聊天" "客服" "对话" "问答" "助手" "陪聊" | **纯对话** | `templates/chat/` |
-| "展示 SDK" "教学" "教程" "看看有什么能力" "配置项" | **能力展示** | `templates/sdk/` |
+无论用户如何描述需求，先澄清以下问题：
 
-## 开发流程
+1. **场景类型**：这是业务流程（挂号/办证/理赔）？纯对话（客服/陪聊）？还是能力展示（教学/Demo）？
+2. **交互方式**：语音交互？文字输入？两者都支持？
+3. **数字人角色**：什么性格？什么外貌？什么声音？
+4. **核心功能**：需要哪些关键能力？（如多步骤表单、ASR 语音识别、LLM 智能回复、行走、Widget 卡片）
 
-### 模式一：业务流（最常用）
+### Step 2：推荐架构
 
-1. **复制模板到目标目录**
-```bash
-cp -r .claude/skills/avatar-agent-builder/templates/flow/* .
-```
+根据需求分析结果，推荐一种架构模式：
 
-2. **改 package.json** name 字段
+| 模式 | 适用场景 | 架构特点 |
+|------|---------|---------|
+| **状态机** | 多步骤业务流程（银行挂失、挂号、理赔） | StateDef 驱动，inputMode 控制输入，Widget 组件展示 |
+| **纯对话** | 客服、陪聊、问答 | ASR → LLM 流式 → 句子分割 → SDK.speak() |
+| **能力展示** | 教学、SDK Demo、配置项展示 | 多面板（AI助手 + 演练场 + 教学 + 性能监控） |
 
-3. **定义业务流程** — 改 `src/config/state-machine.ts`
-```ts
-{
-  layout: 'half_center' | 'pip',
-  widgetType: 'picker'|'input'|'text'|'confirm'|null,
-  subtitleText: '数字人说的话',
-  inputMode: 'llm'|'regex'|'passthrough'|'none',
-  nextState: 'next_step',
-}
-```
+### Step 3：创建项目
 
-4. **写 System Prompt** — 改 `src/config/llm-prompts.ts`
+**方式 A：模板脚手架（快速）**
 
-5. **调 Widget 配置** — picker 选项、input 校验规则
+使用内置模板快速启动：
 
-6. **本地跑起来**
-```bash
-cd my-project
-pnpm install
-pnpm dev
-```
+| 模板 | 命令 |
+|------|------|
+| 业务流 | `cp -r .claude/skills/avatar-agent-builder/templates/flow/* .` |
+| 纯对话 | `cp -r .claude/skills/avatar-agent-builder/templates/chat/* .` |
+| 能力展示 | `cp -r .claude/skills/avatar-agent-builder/templates/sdk/* .` |
 
-### 模式二：纯对话
+复制后改配置 → `pnpm install` → `pnpm dev`。
 
-```bash
-cp -r .claude/skills/avatar-agent-builder/templates/chat/* .
-# 改 src/config/personas.ts 人设 → pnpm install → pnpm dev
-```
+**方式 B：从零创建（灵活）**
 
-### 模式三：能力展示
-
-```bash
-cp -r .claude/skills/avatar-agent-builder/templates/sdk/* .
-# 直接可用 → pnpm install → pnpm dev
-```
+根据需求分析结果，从零创建以下文件：
+- `package.json`、`index.html`、`vite.config.ts`、`tsconfig.json`
+- `src/main.ts`、`src/App.vue`
+- 按架构模式创建对应的 composable / component / config 文件
 
 ## 关键规则
 
-1. **SDK 凭证在手填面板**：APP ID/SECRET 在 UI 输入，不写代码里
+1. **SDK 凭证在 UI 填**：APP ID/SECRET 在配置面板输入，不硬编码
 2. **LLM/ASR 凭证走 .env**：不在 UI 暴露
-3. **字幕自渲染**：订阅 `onWidgetEvent` + CSS 隐藏 SDK 内置字幕
-4. **SDK 销毁顺序**：`interrupt → offlineMode → destroy`
+3. **SDK 销毁顺序**：`interrupt → offlineMode → destroy`
+4. **字幕用 proxyWidget**：subtitle_on / subtitle_off，不要设置 onWidgetEvent（会导致行走失效）
+5. **行走点位从 F 开始**：A~E 是 SDK 内部预留
+6. **SDK CDN 引入**：不通过 npm
+
+## 知识库参考
+
+项目 `.claude/knowledge/` 下有完整的 SDK 参考文档：
+- **sdk-api.md** — 完整 API + SSML 标签 + 配置结构
+- **pitfalls.md** — 8 条高频陷阱（必读！）
+- **patterns.md** — 5 种常用开发模式（含代码骨架）
 
 ## 排错
 
@@ -80,9 +74,5 @@ cp -r .claude/skills/avatar-agent-builder/templates/sdk/* .
 | 数字人不说话 | SSML 没包 `<speak>` | `sdk.speak(\`<speak>${text}</speak>\`, true, true)` |
 | ASR 无声 | 非 HTTPS/localhost | 本地 localhost 调试 |
 | LLM 不回复 | 模型名错了 | 用 `qwen-flash` 而非 `qwen3.6-flash` |
-
-## 参考文档
-
-- **问 SDK API 用法** → [reference/sdk-api.md](reference/sdk-api.md)（完整 API 参考 + 错误码）
-- **学 LLM+ASR+SDK 开发** → [reference/agent-dev.md](reference/agent-dev.md)（开发指南）
-- **做业务场景** → [reference/business-flow.md](reference/business-flow.md)（状态机+实战示例）
+| 字幕不显示 | 用了 `subtitle` 而非 `subtitle_on` | 订阅 `proxyWidget.subtitle_on` |
+| 行走原地踏步 | 设置了 `onWidgetEvent` | 去掉 onWidgetEvent，用 proxyWidget |

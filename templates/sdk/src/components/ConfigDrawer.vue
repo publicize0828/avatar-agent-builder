@@ -25,8 +25,8 @@
             <input :value="credentials.appSecret" type="password" @input="$emit('update:credentials', { ...credentials, appSecret: ($event.target as HTMLInputElement).value })" />
             <details class="cfg-help">
               <summary>如何获取 APP ID 和 Secret？</summary>
-              <p>登录 <a href="https://xingyun3d.com/?utm_campaign=&utm_source=modelscope&utm_medium=&utm_term=&utm_content=" target="_blank">魔珐星云官网</a>，注册并登录账号。</p>
-              <p>邀请码：<b class="invite-code" @click="copyInvite">JMVAYB4RB2</b><span v-if="copied" class="copied-hint"> 已复制</span>（注册时填入可获 1000 积分）</p>
+              <p>登录 <a href="https://xingyun3d.com/?__XINGYUN3D_UTM__" target="_blank">魔珐星云官网</a>，注册并登录账号。</p>
+              <p>邀请码：<b class="invite-code" @click="copyInvite">__XINGYUN3D_INVITE_CODE__</b><span v-if="copied" class="copied-hint"> 已复制</span>（注册时填入可获 1000 积分）</p>
               <p>在「应用管理」中创建新的横屏应用，复制页面右上角的 APP ID 和 APP SECRET。</p>
             </details>
             <button class="btn-fill" :disabled="!credentials.appId || initializing" @click="$emit('init')">
@@ -79,7 +79,7 @@ import { ref } from 'vue'
 import { useResize } from '../composables/useResize'
 
 defineProps<{
-  credentials: { appId: string; appSecret: string }
+  credentials: { appId: string; appSecret: string; gatewayServer: string }
   initializing: boolean
   volume: number
   subtitle: boolean
@@ -93,7 +93,7 @@ defineProps<{
 
 defineEmits<{
   init: []
-  'update:credentials': [v: { appId: string; appSecret: string }]
+  'update:credentials': [v: { appId: string; appSecret: string; gatewayServer: string }]
   'update:volume': [v: number]
   'update:subtitle': [v: boolean]
   'update:sdkBgVisible': [v: boolean]
@@ -108,7 +108,7 @@ function openCredModal() {
   if (ui?.showCredModal) ui.showCredModal()
 }
 function copyInvite() {
-  navigator.clipboard.writeText('JMVAYB4RB2')
+  navigator.clipboard.writeText('__XINGYUN3D_INVITE_CODE__')
   copied.value = true
   setTimeout(() => { copied.value = false }, 2000)
 }

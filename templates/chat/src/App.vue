@@ -1,22 +1,21 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useSDK } from './composables/useSDK'
-import { useASR } from './lib/asr'
-import { createLLMClient } from './lib/llm'
+import { useASR } from '@xmov/asr'
+import { createLLMClient } from '@xmov/llm'
+import { formatSdkError } from '@xmov/sdk-core'
 import { getPersona } from './config/personas'
 import { SDK_GATEWAY, getSDKCredentials } from './config/credentials'
-import { LLM_API_KEY, LLM_ENDPOINT, LLM_MODEL, ASR_APP_ID, ASR_SECRET_ID, ASR_SECRET_KEY } from './utils/env'
+import { LLM_API_KEY, LLM_ENDPOINT, LLM_MODEL, ASR_APP_ID, ASR_SECRET_ID, ASR_SECRET_KEY, SDK_APP_ID, SDK_APP_SECRET } from './utils/env'
 import ConfigPanel from './components/ConfigPanel.vue'
-import SubtitleDisplay from './components/SubtitleDisplay.vue'
-import { useSubtitle } from './composables/useSubtitle'
 import type { AppMode } from './types'
 
 const selectedPersona = ref('advisor')
 const appMode = ref<AppMode>('voice')
 
 // SDK 凭证（用户在配置面板手动填写）
-const sdkAppId = ref('')
-const sdkAppSecret = ref('')
+const sdkAppId = ref(SDK_APP_ID)
+const sdkAppSecret = ref(SDK_APP_SECRET)
 const sdkConfigured = computed(() => !!(sdkAppId.value.trim() && sdkAppSecret.value.trim()))
 
 // 部署模式检测
@@ -28,11 +27,14 @@ const isModelScopeMode = (typeof window !== 'undefined' && !!(window as any).__E
 const isOSSDeploy = import.meta.env.PROD && !isModelScopeMode
 const showCredOnStart = isModelScopeMode || isOSSDeploy
 
+import ErrorToast from './components/ErrorToast.vue'
+
 // BEGIN_MODELSCOPE_CRED — 魔搭部署时移除以下代码块
 import CredentialModal from './components/CredentialModal.vue'
 
-// ====== 凭证弹窗 + 试用计时 ======
-const showCredModal = ref(showCredOnStart)
+// ====== 凭证弹窗 + 试用计时（仅魔搭有试用） ======
+const needCredSetup = computed(() => !sdkConfigured.value)
+const showCredModal = ref(showCredOnStart || needCredSetup.value)
 const trialExpired = ref(false)
 const credConnecting = ref(false)
 const credError = ref('')
@@ -57,8 +59,7 @@ async function onCredentialConnect(appId: string, appSecret: string) {
   sdkAppId.value = appId
   sdkAppSecret.value = appSecret
   destroy()
-  subtitle.clear()
-  const ok = await init({ appId: appId.trim(), appSecret: appSecret.trim(), gatewayServer: SDK_GATEWAY, onSubtitle: (text) => subtitle.onSubtitle(text), onSpeakEnd: () => subtitle.onSpeakEnd() })
+  const ok = await init({ appId: appId.trim(), appSecret: appSecret.trim(), gatewayServer: SDK_GATEWAY, proxyWidget: sdkProxyWidget, onMessage: showSdkError })
   credConnecting.value = false
   if (ok) {
     speak('你好，我是你的数字人助手')
@@ -82,32 +83,56 @@ const asrSecretKey = ref(ASR_SECRET_KEY)
 const {
   init,
   speak,
-  interrupt: sdkInterrupt,
+  interrupt,
   destroy,
+  getSdk,
   isInitialized,
   isInitializing,
   downloadProgress,
   initError: sdkError,
 } = useSDK('#avatar-canvas')
 
+// ============ 错误 Toast ============
+const errorToast = ref<InstanceType<typeof ErrorToast>>()
+function showSdkError(data: any) {
+  const msg = formatSdkError(data)
+  if (msg) { errorToast.value?.show(msg) }
+}
+
 // -- ASR --
 const asr = useASR()
-
-// -- 字幕（自渲染，隐藏 SDK 内置字幕）--
-const subtitle = useSubtitle()
 
 const textInput = ref('')
 const llmThinking = ref(false)
 const isCalling = ref(false)
+const subtitleText = ref('')
+
+const llmConfigured = computed(() => !!llmApiKey.value.trim())
+const asrConfigured = computed(() => !!(asrAppId.value.trim() && asrSecretId.value.trim() && asrSecretKey.value.trim()))
+
+function showConfigHint(service: string) {
+  subtitleText.value = `请先配置${service}：复制 .env.example 为 .env，填写你的 API Key`
+  speak(subtitleText.value)
+}
+
+const sdkProxyWidget = {
+  subtitle_on(d: any) {
+    const text = d?.data?.text ?? d?.text ?? ''
+    if (text) subtitleText.value = text
+  },
+  subtitle_off() {
+    subtitleText.value = ''
+  },
+}
 
 async function handleInit() {
-  subtitle.clear()
+  subtitleText.value = ''
   const ok = await init({
     appId: sdkAppId.value.trim(),
     appSecret: sdkAppSecret.value.trim(),
     gatewayServer: SDK_GATEWAY,
-    onSubtitle: (text) => subtitle.onSubtitle(text),
-    onSpeakEnd: () => subtitle.onSpeakEnd(),
+    proxyWidget: sdkProxyWidget,
+    onMessage: showSdkError,
   })
   if (ok) {
     speak('你好，我是你的数字人助手')
@@ -130,14 +155,13 @@ async function chatWithLLM(userMessage: string): Promise<string> {
 }
 
 async function askLLM(text: string) {
-  subtitle.onSubtitle('思考中...')
+  if (!llmConfigured.value) { showConfigHint('LLM API Key'); return }
   llmThinking.value = true
   try {
     const reply = await chatWithLLM(text)
-    subtitle.onSubtitle(reply)
     speak(reply)
   } catch (e: any) {
-    subtitle.onSubtitle('问答失败: ' + (e.message || e))
+    speak('问答失败: ' + (e.message || e))
   } finally {
     llmThinking.value = false
   }
@@ -150,41 +174,55 @@ async function submitText() {
 
   if (appMode.value === 'tts') {
     speak(text)
-    subtitle.onSubtitle(text)
   } else {
     askLLM(text)
   }
 }
 
+const asrText = ref('')
+let _asrTimer = 0
+
 async function startCall() {
+  if (!asrConfigured.value) { showConfigHint('ASR 语音识别凭证'); return }
   isCalling.value = true
-  subtitle.onSubtitle('正在聆听...')
+  asrText.value = ''
   await asr.start({
     appId: asrAppId.value.trim(),
     secretId: asrSecretId.value.trim(),
     secretKey: asrSecretKey.value.trim(),
     onResult(text: string, isFinal: boolean) {
-      subtitle.onSubtitle(text || '正在聆听...')
-      if (isFinal && text.trim()) askLLM(text.trim())
+      if (isFinal && text.trim()) {
+        asrText.value = text; askLLM(text.trim())
+        clearTimeout(_asrTimer); _asrTimer = window.setTimeout(() => { asrText.value = '' }, 2000)
+      } else if (isFinal && !text.trim()) {
+        // 服务端静默断开，自动重连
+        endCall()
+        setTimeout(() => startCall(), 500)
+      } else if (text.length >= 2) asrText.value = text
     },
   })
 }
 
 function endCall() {
+  clearTimeout(_asrTimer)
   asr.stop()
   isCalling.value = false
-  subtitle.onSubtitle('通话结束')
+  asrText.value = ''
 }
 
-function interrupt() {
-  if (isCalling.value) {
-    endCall()
-  }
-  sdkInterrupt()
+function handleInterrupt() {
+  if (isCalling.value) endCall()
+  subtitleText.value = ''
+  interrupt()
+  getSdk()?.idle()
 }
+
+watch(appMode, (mode) => {
+  if (mode !== 'voice' && isCalling.value) endCall()
+})
 
 watch(isInitialized, (v) => {
-  if (!v) { subtitle.clear(); endCall() }
+  if (!v) { endCall() }
 })
 
 // BEGIN_MODELSCOPE_CRED
@@ -200,7 +238,7 @@ onUnmounted(() => { clearInterval(_trialTimer) })
   <div class="app-root">
     <!-- BEGIN_MODELSCOPE_CRED -->
     <CredentialModal
-      v-if="showCredOnStart"
+      v-if="showCredOnStart || needCredSetup"
       :visible="showCredModal"
       :connecting="credConnecting"
       :error="credError"
@@ -210,8 +248,11 @@ onUnmounted(() => { clearInterval(_trialTimer) })
       @close="showCredModal = false"
     />
     <!-- END_MODELSCOPE_CRED -->
+    <ErrorToast ref="errorToast" />
+    <div v-if="asrText" class="asr-text-overlay">{{ asrText }}</div>
     <!-- 全屏画布 -->
-    <div id="avatar-canvas" class="canvas-fullscreen">
+    <div id="avatar-canvas" class="canvas-fullscreen"></div>
+    
       <div v-if="!isInitialized" class="canvas-placeholder">
         <template v-if="isInitializing">
           <div class="init-progress">
@@ -256,11 +297,11 @@ onUnmounted(() => { clearInterval(_trialTimer) })
       @destroy="handleDestroy"
     />
 
-    <!-- 自渲染字幕：隐藏 SDK 内置字幕，自己展示 + 流式高亮 + 最多三行 -->
-    <SubtitleDisplay v-if="isInitialized" :lines="subtitle.visibleLines.value" />
-
-    <!-- 底部控制栏 -->
-    <div v-if="isInitialized" class="controls-bar">
+    <!-- 底部区域：字幕 + 控制栏 -->
+    <div v-if="isInitialized" class="bottom-area">
+      <div v-if="subtitleText" class="subtitle-bar">
+        <span class="subtitle-text">{{ subtitleText }}</span>
+      </div>
       <!-- 语音交互模式 -->
       <div v-if="appMode === 'voice'" class="voice-bar">
         <button v-if="!isCalling" class="btn-call" @click="startCall">
@@ -276,27 +317,22 @@ onUnmounted(() => { clearInterval(_trialTimer) })
       <div v-else class="input-group">
         <input v-model="textInput" type="text" :placeholder="appMode === 'text-qa' ? '输入问题后按回车...' : '输入文字后按回车...'" @keyup.enter="submitText" :disabled="llmThinking" />
         <button class="btn-primary" @click="submitText" :disabled="llmThinking">{{ llmThinking ? '...' : appMode === 'text-qa' ? '提问' : '播报' }}</button>
-        <button class="btn-ghost" @click="interrupt">打断</button>
+        <button class="btn-ghost" @click="handleInterrupt">打断</button>
       </div>
     </div>
 
-  </div>
 </template>
 
-<style>
-/* 隐藏 SDK 内置字幕——我们用自己的 SubtitleDisplay 组件渲染 */
-#avatar-canvas .avatar-sdk-widget-container:not(:has(img)) {
-  display: none !important;
-}
-</style>
-
 <style scoped>
+.canvas-container {
+  aspect-ratio: 16/9;
+  width: 100%;
+}
 .app-root {
   height: 100vh;
   width: 100vw;
   position: relative;
   overflow: hidden;
-  background: #f5f5f5;
 }
 
 /* ---- 全屏画布 ---- */
@@ -305,7 +341,6 @@ onUnmounted(() => { clearInterval(_trialTimer) })
   inset: 0;
   width: 100%;
   height: 100%;
-  background: radial-gradient(ellipse at center, #eaeaea 0%, #dcdcdc 100%);
 }
 .canvas-placeholder {
   position: absolute;
@@ -350,14 +385,43 @@ onUnmounted(() => { clearInterval(_trialTimer) })
   letter-spacing: .3px;
 }
 
-/* ---- 底部控制栏 ---- */
-.controls-bar {
+/* ---- 底部区域：字幕 + 控制栏 ---- */
+.bottom-area {
   position: absolute;
   bottom: 36px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 50px;
 }
+.subtitle-bar {
+  max-width: 90vw;
+  display: flex;
+  justify-content: center;
+}
+.subtitle-text {
+  padding: 6px 14px;
+  background: rgba(0,0,0,.55);
+  backdrop-filter: blur(6px);
+  border-radius: 8px;
+  font-size: 15px;
+  color: #fff;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.asr-text-overlay {
+  position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%);
+  max-width: 85vw; padding: 12px 20px;
+  background: rgba(0,0,0,.65); color: #fff;
+  border-radius: 12px; font-size: 15px; line-height: 1.5;
+  z-index: 250; text-align: center;
+  backdrop-filter: blur(8px);
+}
+
 .input-group {
   display: flex;
   gap: 8px;

@@ -24,7 +24,7 @@ defineProps<{ lines: SubtitleLine[] }>()
   bottom: 120px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 150;
   max-width: 640px;
   width: 90%;
   display: flex;
