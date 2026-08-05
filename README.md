@@ -21,9 +21,12 @@ npx skills add publicize0828/avatar-agent-builder
 **方式二：手动安装**
 
 ```bash
-# 在你的项目根目录下
-mkdir -p .claude/skills
-cp -r avatar-agent-builder .claude/skills/
+# 1. 把仓库克隆到任意位置（仓库根目录就是 skill 本体）
+git clone https://gitee.com/xmovmaster/avatar-agent-builder.git
+
+# 2. 复制到你项目的 .claude/skills/ 下
+mkdir -p 你的项目根目录/.claude/skills
+cp -r avatar-agent-builder 你的项目根目录/.claude/skills/
 ```
 
 装好后重启你的 AI 工具，然后在对话里说：**"帮我做一个挂号导办"**
