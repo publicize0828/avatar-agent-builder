@@ -53,5 +53,5 @@ templates/
 ## 需要什么？
 
 - Node.js 18+ / pnpm
-- 魔珐星云账号（获取 APP ID / SECRET）
+- [魔珐星云](https://xingyun3d.com/)账号（获取 APP ID / SECRET）
 - Claude Code
